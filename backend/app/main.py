@@ -380,15 +380,6 @@ async def get_leases(auth: HTTPAuthorizationCredentials = Depends(security)):
 async def get_reservations(auth: HTTPAuthorizationCredentials = Depends(security)):
     return {"reservations": []}
 
-# --- DHCP Lease ---
-@app.get("/dhcp/leases")
-async def get_leases(auth: HTTPAuthorizationCredentials = Depends(security)):
-    session = SessionLocal()
-    try:
-        return {"leases": []}
-    finally:
-        pass
-
 # --- DNS ---
 @app.post("/dns/zones")
 async def create_dns_zone(zone_name: str = Depends()):
