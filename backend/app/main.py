@@ -4,8 +4,8 @@ Dasher Manager Backend (FastAPI)
 - FastAPI, Pydantic, SQLAlchemy, Alembic, SQLite
 - Unprivileged user: dasher (group: dasher)
 - REST API under /api/v1/
-- Service adapters: Kea DHCP, ISC DHCP, BIND9, systemd
-- Unix Domain Socket /run/Dasher-manager/agent.sock for Dasher Agent (root)
+- Service adapters: Kea DHCP, ISC DHCP, BIND9 DNS, systemd
+- Unix Domain Socket: /run/Dasher-manager/agent.sock for Dasher Agent (root)
 """
 
 from fastapi import FastAPI, Depends, HTTPException, status
@@ -232,11 +232,11 @@ async def login(payload: UserLogin = Depends(security)):
 async def overview(auth: HTTPAuthorizationCredentials = Depends(security)):
     session = SessionLocal()
     try:
-        return {"hostname": "localhost", "os": "Linux", "services": []}
+        return {"hostname": "localhost", "os": "Linux", "kernel": "unknown", "cpu": "unknown", "memory": "unknown", "disk": "unknown", "network": {"interfaces": [], "routes": [], "resolvers": []}, "uptime": "unknown", "services": []}
     finally:
         pass
 
-# --- Service Instances ---
+# --- System Services ---
 @app.get("/system/services")
 async def services(auth: HTTPAuthorizationCredentials = Depends(security)):
     session = SessionLocal()
@@ -273,15 +273,11 @@ async def resolvers(auth: HTTPAuthorizationCredentials = Depends(security)):
 # --- DHCP ---
 @app.post("/dhcp/subnets")
 async def create_subnet(data: SubnetCreate = Depends()):
-    return {"subnet": "10.0.0.0/24", "pool": "example"}
+    return {"subnet": data.subnet, "pool": data.pool}
 
 @app.get("/dhcp/status")
 async def get_dhcp_status(auth: HTTPAuthorizationCredentials = Depends(security)):
-    session = SessionLocal()
-    try:
-        return {"backend": "Kea DHCP"}
-    finally:
-        pass
+    return {"backend": "Kea DHCP"}
 
 @app.get("/dhcp/subnets")
 async def get_subnets(auth: HTTPAuthorizationCredentials = Depends(security)):
@@ -358,6 +354,15 @@ async def get_leases(auth: HTTPAuthorizationCredentials = Depends(security)):
 @app.get("/dhcp/reservations")
 async def get_reservations(auth: HTTPAuthorizationCredentials = Depends(security)):
     return {"reservations": []}
+
+# --- DHCP Lease ---
+@app.get("/dhcp/leases")
+async def get_leases(auth: HTTPAuthorizationCredentials = Depends(security)):
+    session = SessionLocal()
+    try:
+        return {"leases": []}
+    finally:
+        pass
 
 # --- DNS ---
 @app.post("/dns/zones")
