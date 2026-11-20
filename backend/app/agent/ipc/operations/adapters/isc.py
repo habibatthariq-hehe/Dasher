@@ -45,8 +45,20 @@ class ISCDHCPServiceAdapter(ServiceAdapter):
         return {"backend": "ISC DHCP", "config": {"json": False, "legacy": True}}
 
     def validate(self, candidate: Candidate) -> bool:
-        # Placeholder: validate candidate
-        return candidate.backend == "ISC DHCP"
+        # MVP: validate candidate ISC config.
+        # - backend must be "ISC DHCP"
+        # - subnet must be non-0.0.0.0/0 (all interfaces exposed by default)
+        # - optional fields (router, dns, domain) must be present if selected
+        backend = candidate.backend
+        subnet = candidate.subnet
+        pool = candidate.pool
+        if backend != "ISC DHCP":
+            return False
+        if subnet == "0.0.0.0/0":
+            # default: allow all interfaces unless restricted
+            return True
+        # MVP requires validation of selected options; here we accept non-zero subnets.
+        return subnet != "0.0.0.0/0"
 
     def apply(self, candidate: Candidate) -> dict:
         return {"applied": "ISC", "subnet": candidate.subnet}

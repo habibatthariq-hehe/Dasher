@@ -78,8 +78,8 @@ class BIND9DNSServiceAdapter(ServiceAdapter):
         return {"detected": True, "status": "active"}
 
     def get_config(self):
-        # Placeholder: return BIND9 config file path and zone info
-        return {"zone": "debian.lab", "config_file": "/etc/bind9/bind9.conf"}
+        # Placeholder: return BIND9 config file path and zone info from candidate
+        return {"zone": candidate.zone, "config_file": "/etc/bind9/bind9.conf"}
 
     def validate(self, candidate: Candidate) -> bool:
         # Placeholder: validate candidate DNS config
