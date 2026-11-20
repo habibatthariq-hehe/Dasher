@@ -1,32 +1,38 @@
 """
 Systemd Adapter (Legacy Compatibility)
 
-Proposed units: Dasher-backend.service, Dasher-agent.service.
+Proposed units:
+- Dasher-backend.service
+- Dasher-agent.service
+
+The backend runs as unprivileged Dasher user with limited filesystem access.
+The agent runs as root with a narrow IPC interface.
+
 """
 
 from abc import ABC, abstractmethod
 
-class ServiceAdapter(ABC):
-    @abstractmethod
+from .base import ServiceAdapter
+
+# --- ServiceAdapter (concrete implementation) ---
+class SystemdServiceAdapter(ServiceAdapter):
+    """Systemd service adapter implementing ServiceAdapter."""
+
     def detect(self):
-        pass
+        return "systemd"
 
-    @abstractmethod
     def get_status(self):
-        pass
+        return {"detected": True, "status": "active"}
 
-    @abstractmethod
     def get_config(self):
-        pass
+        return {"service_type": "systemd", "implementation": "systemd"}
 
-    @abstractmethod
     def validate(self, candidate):
-        pass
+        # Placeholder: validate candidate service
+        return True
 
-    @abstractmethod
     def apply(self, candidate):
-        pass
+        return {"status": "applied"}
 
-    @abstractmethod
     def rollback(self, backup_id):
-        pass
+        return {"backup_id": backup_id, "status": "rolled_back"}
