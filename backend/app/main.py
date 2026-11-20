@@ -10,10 +10,9 @@ Dasher Manager Backend (FastAPI)
 
 from fastapi import FastAPI, Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from pydantic import BaseModel
+from pydantic import BaseModel, Json
 from sqlalchemy import create_engine, Column, String, Boolean, DateTime, UUID as UD
-from sqlalchemy.ext.declarative import Base
-from sqlalchemy.orm import sessionmaker, Session
+from sqlalchemy.orm import sessionmaker, Session, DeclarativeBase
 from datetime import datetime, timedelta
 
 # --- Configuration ---
@@ -41,7 +40,11 @@ async def init_db():
 SessionLocal = _SessionLocal
 
 # --- Models ---
-class User(Base):
+class DeclarativeBase:
+    pass
+
+# --- Models ---
+class User(DeclarativeBase):
     __tablename__ = "users"
     id = Column(UD, primary_key=True)
     username = Column(String, unique=True, nullable=False)
@@ -50,7 +53,7 @@ class User(Base):
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
-class Session(Base):
+class Session(DeclarativeBase):
     __tablename__ = "sessions"
     id = Column(UD, primary_key=True)
     user_id = Column(UD, nullable=False)
@@ -58,7 +61,7 @@ class Session(Base):
     expires_at = Column(DateTime, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
-class ServiceInstance(Base):
+class ServiceInstance(DeclarativeBase):
     __tablename__ = "service_instances"
     id = Column(UD, primary_key=True)
     service_type = Column(String, nullable=False)
@@ -68,7 +71,7 @@ class ServiceInstance(Base):
     status = Column(String, nullable=False)
     last_detected_at = Column(DateTime, default=datetime.utcnow)
 
-class ConfigBackup(Base):
+class ConfigBackup(DeclarativeBase):
     __tablename__ = "configuration_backups"
     id = Column(UD, primary_key=True)
     service_instance_id = Column(UD, nullable=False)
@@ -77,7 +80,7 @@ class ConfigBackup(Base):
     checksum = Column(String, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
-class Operation(Base):
+class Operation(DeclarativeBase):
     __tablename__ = "operations"
     id = Column(UD, primary_key=True)
     user_id = Column(UD, nullable=False)
@@ -88,7 +91,7 @@ class Operation(Base):
     completed_at = Column(DateTime, nullable=True)
     error_summary = Column(String, nullable=True)
 
-class AuditLog(Base):
+class AuditLog(DeclarativeBase):
     __tablename__ = "audit_logs"
     id = Column(UD, primary_key=True)
     user_id = Column(UD, nullable=False)
@@ -97,7 +100,7 @@ class AuditLog(Base):
     result = Column(String, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
-class Settings(Base):
+class Settings(DeclarativeBase):
     __tablename__ = "settings"
     key = Column(String, nullable=False)
     value = Column(JSON, nullable=True)
@@ -372,18 +375,13 @@ async def apply(backend: str, subnet: SubnetApply = Depends()):
 async def get_backend(auth: HTTPAuthorizationCredentials = Depends(security)):
     return {"backend": "Kea DHCP"}
 
+@app.get("/dhcp/leases")
+async def get_leases(auth: HTTPAuthorizationCredentials = Depends(security)):
+    return {"leases": []}
+
 @app.get("/dhcp/reservations")
 async def get_reservations(auth: HTTPAuthorizationCredentials = Depends(security)):
     return {"reservations": []}
-
-# --- DHCP Lease ---
-@app.get("/dhcp/leases")
-async def get_leases(auth: HTTPAuthorizationCredentials = Depends(security)):
-    session = SessionLocal()
-    try:
-        return {"leases": []}
-    finally:
-        pass
 
 # --- DNS ---
 @app.post("/dns/zones")
