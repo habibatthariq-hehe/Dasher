@@ -236,6 +236,31 @@ async def overview(auth: HTTPAuthorizationCredentials = Depends(security)):
     finally:
         pass
 
+# --- System Monitoring ---
+@app.get("/system/monitor/cpu")
+async def cpu(auth: HTTPAuthorizationCredentials = Depends(security)):
+    return {"cpu": "unknown"}
+
+@app.get("/system/monitor/memory")
+async def memory(auth: HTTPAuthorizationCredentials = Depends(security)):
+    return {"memory": "unknown"}
+
+@app.get("/system/monitor/disk")
+async def disk(auth: HTTPAuthorizationCredentials = Depends(security)):
+    return {"disk": "unknown"}
+
+@app.get("/system/monitor/network")
+async def network(auth: HTTPAuthorizationCredentials = Depends(security)):
+    session = SessionLocal()
+    try:
+        return {"interfaces": [], "routes": [], "resolvers": []}
+    finally:
+        pass
+
+@app.get("/system/monitor/uptime")
+async def uptime(auth: HTTPAuthorizationCredentials = Depends(security)):
+    return {"uptime": "unknown"}
+
 # --- System Services ---
 @app.get("/system/services")
 async def services(auth: HTTPAuthorizationCredentials = Depends(security)):
