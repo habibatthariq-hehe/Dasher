@@ -372,13 +372,18 @@ async def apply(backend: str, subnet: SubnetApply = Depends()):
 async def get_backend(auth: HTTPAuthorizationCredentials = Depends(security)):
     return {"backend": "Kea DHCP"}
 
-@app.get("/dhcp/leases")
-async def get_leases(auth: HTTPAuthorizationCredentials = Depends(security)):
-    return {"leases": []}
-
 @app.get("/dhcp/reservations")
 async def get_reservations(auth: HTTPAuthorizationCredentials = Depends(security)):
     return {"reservations": []}
+
+# --- DHCP Lease ---
+@app.get("/dhcp/leases")
+async def get_leases(auth: HTTPAuthorizationCredentials = Depends(security)):
+    session = SessionLocal()
+    try:
+        return {"leases": []}
+    finally:
+        pass
 
 # --- DNS ---
 @app.post("/dns/zones")
