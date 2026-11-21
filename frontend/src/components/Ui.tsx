@@ -1,0 +1,56 @@
+import type { ReactNode } from 'react';
+
+export function Card({ title, children, subtitle }: { title: string; children: ReactNode; subtitle?: string }) {
+  return (
+    <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+      <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-400">{title}</h2>
+      {subtitle && <p className="mt-1 text-xs text-slate-500">{subtitle}</p>}
+      <div className="mt-4">{children}</div>
+    </section>
+  );
+}
+
+export function Banner({ tone, children }: { tone: 'info' | 'warn' | 'error' | 'success'; children: ReactNode }) {
+  const tones: Record<string, string> = {
+    info: 'border-sky-800 bg-sky-950/40 text-sky-200',
+    warn: 'border-amber-800 bg-amber-950/40 text-amber-200',
+    error: 'border-rose-800 bg-rose-950/40 text-rose-200',
+    success: 'border-emerald-800 bg-emerald-950/40 text-emerald-200',
+  };
+  return <div className={`rounded-lg border px-4 py-3 text-sm ${tones[tone]}`}>{children}</div>;
+}
+
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="block text-sm">
+      <span className="text-slate-300">{label}</span>
+      <div className="mt-1">{children}</div>
+    </label>
+  );
+}
+
+export const inputClass =
+  'w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-500';
+
+export function StateBadge({ state }: { state: string }) {
+  const color = state === 'SUCCEEDED' || state === 'ROLLED_BACK'
+    ? 'bg-emerald-900/60 text-emerald-300'
+    : state === 'RECOVERY_REQUIRED' || state === 'ROLLED_BACK'
+      ? 'bg-rose-900/60 text-rose-300'
+      : 'bg-slate-800 text-slate-300';
+  return <span className={`rounded-full px-2 py-1 text-xs font-medium ${color}`}>{state}</span>;
+}
+
+export function PreviewBlock({ content }: { content: string }) {
+  const lines = content.split('\n');
+  return (
+    <pre className="max-h-72 overflow-auto rounded-lg bg-slate-950 p-3 text-xs leading-relaxed text-slate-300">
+      {lines.map((line, index) => (
+        <div key={index} className="flex gap-3">
+          <span className="w-8 shrink-0 select-none text-right text-slate-600">{index + 1}</span>
+          <span className="whitespace-pre-wrap">{line}</span>
+        </div>
+      ))}
+    </pre>
+  );
+}

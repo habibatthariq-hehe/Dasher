@@ -96,7 +96,7 @@ Dasher-manager/
     └── backend.pid
 ```
 
-## 6. Service Adapters (TECHNICAL_DESIGN.md §4)
+## 6. Service Adapters (docs/TECHNICAL_DESIGN.md §4)
 Conceptual `ServiceAdapter` contract with methods: `detect`, `get_status`, `get_config`, `validate(candidate)`, `apply(candidate)`, `rollback(backup_id)`. Each adapter must expose supported features, installed version, config locations, service identifiers, validation capabilities, reload/restart, error info.
 
 | Adapter | Role | Notes |
@@ -198,20 +198,22 @@ Both must support predictable startup, shutdown, failure reporting.
 - All integration tests in disposable VMs or isolated test environments rather than modifying production.
 
 ## 16. Development Milestones
-| Milestone | Technical Deliverable |
-|---|---|
-| M1 | Repository and development environment |
-| M2 | Backend foundation |
-| M3 | Frontend foundation |
-| M4 | Authentication and RBAC |
-| M5 | Dasher Agent and IPC |
-| M6 | System monitoring |
-| M7 | Kea adapter |
-| M8 | ISC legacy adapter |
-| M9 | BIND9 adapter |
-| M10 | Transaction engine |
-| M11 | Integration and security tests |
-| M12 | Debian packaging |
+| Milestone | Technical Deliverable | Status |
+|---|---|---|
+| M1 | Repository and development environment | Done |
+| M2 | Backend foundation | Done |
+| M3 | Frontend foundation | Done |
+| M4 | Authentication and RBAC | Done |
+| M5 | Dasher Agent and IPC | Done |
+| M6 | System monitoring | Done |
+| M7 | Kea adapter (DHCPv4 + DHCPv6, auto calculation) | Done |
+| M8 | ISC legacy adapter (v4 + read-only v6) | Done |
+| M9 | BIND9 adapter (zones, records, serials) | Done |
+| M10 | Transaction engine (state machine, rollback, persistence) | Done |
+| M11 | Integration and security tests (83 tests) | Done |
+| M12 | Debian packaging | Remaining |
+
+**Progress note (this session):** M1–M11 were inspected, fixed and verified. `make test` runs 83 tests, `make lint` is clean, and `make build` succeeds. See [progress.md](progress.md) for the full change log and [REMAINING_WORK_PLAN.md](REMAINING_WORK_PLAN.md) for the M12 scope and post-MVP improvement backlog.
 
 ## 17. Architectural Constraints (repeated)
 1. No direct root execution from FastAPI.
@@ -236,4 +238,52 @@ Both must support predictable startup, shutdown, failure reporting.
 - Notification system.
 - Plugin SDK.
 
-**End of Build Plan** — generated from ARCHITECTURE.md (v1.0), TECHNICAL_DESIGN.md (v1.0), PROJECT_SPEC.md (v1.0).
+## 19. Non-blocking technical debt
+
+These do not prevent release but should be addressed when convenient. None break tests, lint, or builds.
+
+| Item | Impact | Suggested fix |
+|---|---|---|
+| Vite bundle ~633 KB (Recharts) | Slow initial load on modest servers | Code-split pages with `React.lazy` / dynamic imports; configure `manualChunks` for Recharts |
+| Recharts 2.x deprecated upstream | No upstream bugfixes | Evaluate Recharts 3 migration or a lighter chart library |
+| `datetime.utcnow()` deprecation warnings | Python 3.12+ warnings, future removal | Switch to timezone-aware `datetime.now(timezone.utc)` consistently in models, security, transaction metadata |
+| No frontend test runner | XSS/CSRF regressions in UI undetected | Add Vitest + Testing Library; cover CSRF header and safe rendering |
+| Bearer-token opt-in still present | Token could leak via XSS if misused | Move to HttpOnly-cookie-only mode once all clients use cookies |
+| `ResourceWarning: unclosed database` in tests | Test noise, possible connection leak | Ensure all test DB sessions are explicitly closed in `tearDown` |
+| Pytest declared but unused (`requirements-dev.txt`, `pyproject.toml`) | Confusing tooling | Either migrate tests to pytest or remove the unused config/dependency |
+| CJS Vite config warning | Deprecation notice in builds | Rename `vite.config.ts` to `vite.config.mts` (ESM) |
+| `backend/app/core/main.py` and `backend/app/schemas/subnet.py` legacy comments remain in some places | Minor cleanup | Remove/consolidate dead placeholders |
+
+## 20. Future planning & feature improvement roadmap
+
+Updated after M1–M11 and the UI-to-API wiring. Details also tracked in [REMAINING_WORK_PLAN.md](REMAINING_WORK_PLAN.md).
+
+### Phase A — Finish the deliverable
+1. **M12 Debian packaging** — control metadata, maintainer scripts, systemd units, dedicated service accounts, installed layout, upgrade/remove/purge safety, `make deb`, VM verification on Debian 12/13.
+2. **Technical debt cleanup** — work through the §19 table, starting with bundle splitting and timezone-aware datetimes.
+
+### Phase B — Improve the operator experience
+3. **Structured diff previews** — return unified diffs from preview endpoints so the UI highlights exact changes rather than showing the whole candidate.
+4. **Adoption workflow for destructive DNS operations** — implemented zone/record deletion behind an explicit adoption-token confirmation workflow.
+5. **Health verification after apply** — probe service state / resolve a test record after configuration changes instead of only reloading.
+6. **Pagination and filtering** for leases, audit logs, and operations on large datasets.
+
+### Phase C — Deepen service support
+7. **Kea DHCPv6 prefix delegation** and advanced options beyond basic subnet/pool management.
+8. **ISC DHCPv6 controlled editing** (currently read-only by spec).
+9. **Version-aware native validation** — detect installed Kea/BIND versions and adapt validation commands; parser fallback when binaries are absent.
+10. **Multi-file transactions** — ordered plans spanning several files (e.g. zone file + `named.conf`) with recovery; explicit dry-run flag; crash-recovery scan on agent startup.
+
+### Phase D — Security & observability
+11. **Frontend security tests** (Vitest) for XSS/CSRF handling.
+12. **HttpOnly-cookie-only auth mode** with scoped API tokens for automation.
+13. **Structured audit events** to journald/syslog with rotation.
+14. **Optional Prometheus metrics endpoint** for the monitoring data already collected.
+
+### Phase E — Platform extensions (from the project spec's future list)
+15. nftables firewall manager, NAT/port forwarding, WireGuard manager, VLAN management.
+16. Multi-server agent architecture, network topology visualization, notification system, plugin SDK.
+
+Each future item must preserve the established boundaries: no direct root execution from FastAPI, no arbitrary shell API, native configuration authoritative, adapter-level preservation of unmanaged settings, backend-enforced RBAC, and full audit logging. Definition of done: unit + integration + security tests pass (`make test`), `make lint` and `make build` clean, docs updated.
+
+**End of Build Plan** — v1.2, updated from docs/ARCHITECTURE.md, docs/TECHNICAL_DESIGN.md, docs/PROJECT_SPEC.md and the implemented state of milestones M1–M11 plus UI-to-API wiring.

@@ -1,0 +1,22 @@
+[project]
+name = "dasher-manager"
+version = "0.1.0"
+description = "Web-based Linux server administration platform"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 180
+target-version = "py311"
+exclude = ["frontend", ".venv", "dist", "node_modules"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+
+[tool.ruff.lint.per-file-ignores]
+"backend/migrations/*" = ["F401"]
+"backend/app/core/database.py" = ["F401"]
+"tests/*" = ["E402"]

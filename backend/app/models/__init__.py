@@ -1,1 +1,100 @@
-# Models package
+import uuid
+from datetime import datetime
+
+from sqlalchemy import JSON, Boolean, Column, DateTime, String, Uuid
+
+from ..core.database import Base
+
+
+def _id():
+    return uuid.uuid4()
+
+
+def _now():
+    return datetime.utcnow()
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Uuid, primary_key=True, default=_id)
+    username = Column(String, unique=True, nullable=False)
+    password_hash = Column(String, nullable=False)
+    role = Column(String, default="Viewer", nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime, default=_now)
+
+
+class Session(Base):
+    __tablename__ = "sessions"
+
+    id = Column(Uuid, primary_key=True, default=_id)
+    user_id = Column(Uuid, nullable=False, index=True)
+    token_hash = Column(String, unique=True, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    created_at = Column(DateTime, default=_now)
+
+
+class ServiceInstance(Base):
+    __tablename__ = "service_instances"
+
+    id = Column(Uuid, primary_key=True, default=_id)
+    service_type = Column(String, nullable=False)
+    implementation = Column(String, nullable=False)
+    version = Column(String, nullable=True)
+    detected = Column(Boolean, default=False)
+    status = Column(String, nullable=False)
+    last_detected_at = Column(DateTime, default=_now)
+
+
+class ConfigBackup(Base):
+    __tablename__ = "configuration_backups"
+
+    id = Column(Uuid, primary_key=True, default=_id)
+    service_instance_id = Column(Uuid, nullable=False)
+    operation_id = Column(Uuid, nullable=False)
+    backup_location = Column(String, nullable=True)
+    checksum = Column(String, nullable=False)
+    created_at = Column(DateTime, default=_now)
+
+
+class Operation(Base):
+    __tablename__ = "operations"
+
+    id = Column(Uuid, primary_key=True, default=_id)
+    user_id = Column(Uuid, nullable=False)
+    operation_type = Column(String, nullable=False)
+    service_type = Column(String, nullable=False)
+    status = Column(String, nullable=False)
+    started_at = Column(DateTime, nullable=True)
+    completed_at = Column(DateTime, nullable=True)
+    error_summary = Column(String, nullable=True)
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+
+    id = Column(Uuid, primary_key=True, default=_id)
+    user_id = Column(Uuid, nullable=True, index=True)
+    action = Column(String, nullable=False)
+    resource = Column(String, nullable=False)
+    result = Column(String, nullable=False)
+    ip_address = Column(String(64), nullable=True)
+    user_agent = Column(String(512), nullable=True)
+    created_at = Column(DateTime, default=_now)
+
+
+class SettingsRecord(Base):
+    __tablename__ = "settings"
+
+    key = Column(String, primary_key=True)
+    value = Column(JSON, nullable=True)
+    updated_at = Column(DateTime, default=_now)
+
+
+Settings = SettingsRecord
+
+__all__ = [
+    "User", "Session", "ServiceInstance", "ConfigBackup", "Operation",
+    "AuditLog", "SettingsRecord", "Settings",
+]

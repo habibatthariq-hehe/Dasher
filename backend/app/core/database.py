@@ -1,0 +1,55 @@
+from sqlalchemy import create_engine
+from sqlalchemy.orm import DeclarativeBase, sessionmaker
+from sqlalchemy.orm import Session as ORMSession
+
+from . import config as config_module
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+_engine = None
+_SessionFactory = None
+
+
+def get_database_url():
+    return f"sqlite:///{config_module.settings.db_path}"
+
+
+def init_engine():
+    global _engine, _SessionFactory
+    if _engine is None:
+        _engine = create_engine(get_database_url(), connect_args={"check_same_thread": False})
+        _SessionFactory = sessionmaker(bind=_engine, autocommit=False, autoflush=False, class_=ORMSession)
+    return _SessionFactory
+
+
+def reset_engine():
+    global _engine, _SessionFactory
+    if _engine is not None:
+        _engine.dispose()
+    _engine = None
+    _SessionFactory = None
+
+
+def get_engine():
+    init_engine()
+    return _engine
+
+
+def SessionLocal():
+    return init_engine()()
+
+
+def init_database():
+    from .. import models
+    Base.metadata.create_all(bind=get_engine())
+
+
+def get_db():
+    session = SessionLocal()
+    try:
+        yield session
+    finally:
+        session.close()

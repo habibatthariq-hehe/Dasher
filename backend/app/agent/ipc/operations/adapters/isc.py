@@ -17,10 +17,13 @@ Unsupported syntax must be preserved rather than silently discarded.
 
 """
 
-from abc import ABC, abstractmethod
+import ipaddress
 from typing import Optional
 
-from .base import ServiceAdapter
+from pydantic import BaseModel
+
+from .base import Candidate, ServiceAdapter
+
 
 # --- SubnetCandidate model (input for validate/apply) ---
 class SubnetCandidate(BaseModel):
@@ -45,20 +48,13 @@ class ISCDHCPServiceAdapter(ServiceAdapter):
         return {"backend": "ISC DHCP", "config": {"json": False, "legacy": True}}
 
     def validate(self, candidate: Candidate) -> bool:
-        # MVP: validate candidate ISC config.
-        # - backend must be "ISC DHCP"
-        # - subnet must be non-0.0.0.0/0 (all interfaces exposed by default)
-        # - optional fields (router, dns, domain) must be present if selected
-        backend = candidate.backend
-        subnet = candidate.subnet
-        pool = candidate.pool
-        if backend != "ISC DHCP":
+        if candidate.backend != "ISC DHCP" or not candidate.subnet:
             return False
-        if subnet == "0.0.0.0/0":
-            # default: allow all interfaces unless restricted
-            return True
-        # MVP requires validation of selected options; here we accept non-zero subnets.
-        return subnet != "0.0.0.0/0"
+        try:
+            ipaddress.ip_network(candidate.subnet, strict=False)
+        except ValueError:
+            return False
+        return True
 
     def apply(self, candidate: Candidate) -> dict:
         return {"applied": "ISC", "subnet": candidate.subnet}

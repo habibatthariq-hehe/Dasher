@@ -1,0 +1,9 @@
+{
+  "Dhcp4": {
+    "interfaces-config": {"interfaces": ["eth0"]},
+    "subnet4": [
+      {"subnet": "10.0.0.0/24", "pools": [{"pool": "10.0.0.50-10.0.0.100"}], "option-data": [{"name": "routers", "data": "10.0.0.1"}]}
+    ],
+    "unmanaged-section": {"preserved": true}
+  }
+}

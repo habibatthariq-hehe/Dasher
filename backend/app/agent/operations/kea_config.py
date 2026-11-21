@@ -1,0 +1,205 @@
+import ipaddress
+import json
+from itertools import islice
+from typing import Any
+
+RESERVED_PERCENT = 0.10
+MIN_RESERVED = 1
+
+
+def calculate_subnet(value: str) -> dict[str, Any]:
+    network = ipaddress.ip_network(value, strict=False)
+    if network.version == 4:
+        if network.prefixlen > 30:
+            raise ValueError("network is too small (minimum /30)")
+    elif network.version == 6:
+        if network.prefixlen > 126:
+            raise ValueError("network is too small (minimum /126)")
+    else:
+        raise ValueError("unsupported IP version")
+    total = network.num_addresses
+    usable_sample = list(islice(network.hosts(), 1_000_000))
+    usable_count = total - 2 if network.version == 4 and total >= 2 else (total if network.version == 6 else max(total - 1, 0))
+    reserved = max(MIN_RESERVED, int(usable_count * RESERVED_PERCENT)) if usable_count else 0
+    reserved = min(reserved, len(usable_sample))
+    usable = usable_sample
+    pool_start = usable[reserved] if len(usable) > reserved else (usable[0] if usable else (network[1] if network.version == 4 and total > 2 else network.network_address))
+    pool_end = (
+        usable[-1] if len(usable) < 1_000_000 else (network[-1] if network.version == 4 else network.network_address + (1 << (128 - network.prefixlen)) - 1)
+    )
+    return {
+        "family": f"ipv{network.version}",
+        "network": str(network.network_address),
+        "netmask": str(network.netmask),
+        "broadcast": str(network.broadcast_address) if network.version == 4 else None,
+        "prefixlen": network.prefixlen,
+        "total_addresses": total,
+        "usable_addresses": usable_count,
+        "first_host": str(usable[0]) if usable else None,
+        "last_host": str(pool_end),
+        "suggested_pool": f"{pool_start}-{pool_end}",
+        "gateway_suggestion": str(usable[0]) if usable else None,
+    }
+
+
+def parse_pool(pool: str, network: str) -> dict[str, str]:
+    net = ipaddress.ip_network(network, strict=False)
+    if "-" in pool:
+        first, last = (part.strip() for part in pool.split("-", 1))
+    else:
+        first = last = pool.strip()
+    start = ipaddress.ip_address(first)
+    end = ipaddress.ip_address(last)
+    if start.version != net.version or end.version != net.version:
+        raise ValueError("pool address family must match subnet")
+    if start not in net or end not in net:
+        raise ValueError("pool addresses must be inside the subnet")
+    if int(start) > int(end):
+        raise ValueError("pool start must not exceed pool end")
+    return {"first": str(start), "last": str(end)}
+
+
+def parse_json(content: str) -> dict[str, Any]:
+    parsed = json.loads(content)
+    if not isinstance(parsed, dict):
+        raise ValueError("Kea configuration must be a JSON object")
+    return parsed
+
+
+def _section(config: dict[str, Any], family: int) -> tuple[dict[str, Any], str]:
+    dhcp_key = "Dhcp4" if family == 4 else "Dhcp6"
+    subnet_key = "subnet4" if family == 4 else "subnet6"
+    return config.setdefault(dhcp_key, {}), subnet_key
+
+
+def list_subnets(content: str, family: int = 4) -> list[dict[str, Any]]:
+    config = parse_json(content)
+    _, subnet_key = _section(config, family)
+    return [candidate for candidate in config.get("Dhcp4" if family == 4 else "Dhcp6", {}).get(subnet_key, []) if isinstance(candidate, dict)]
+
+
+def _subnet_entry(subnet: str, pool: str | None, options: dict[str, Any] | None, family: int = 4) -> dict[str, Any]:
+    entry: dict[str, Any] = {"subnet": subnet}
+    if pool:
+        parsed = parse_pool(pool, subnet)
+        entry["pools"] = [{"pool": f"{parsed['first']}-{parsed['last']}"}]
+    if options:
+        option_data: list[dict[str, str]] = []
+        routers = options.get("routers")
+        dns_servers = options.get("dns_servers")
+        domain = options.get("domain_name")
+        if routers:
+            if isinstance(routers, str):
+                routers = [routers]
+            option_data.append({"name": "routers" if family == 4 else "dns-servers", "data": ",".join(str(value) for value in routers)})
+        if family == 6 and dns_servers and routers:
+            option_data[-1]["name"] = "dns-servers"
+            option_data.append({"name": "domain-name-servers", "data": ",".join(str(value) for value in (dns_servers if isinstance(dns_servers, list) else [dns_servers]))})
+            dns_servers = None
+        if dns_servers:
+            if isinstance(dns_servers, str):
+                dns_servers = [dns_servers]
+            option_data.append({"name": "domain-name-servers" if family == 4 else "dns-servers", "data": ",".join(str(value) for value in dns_servers)})
+        if domain:
+            option_data.append({"name": "domain-name", "data": str(domain)})
+        if option_data:
+            entry["option-data"] = option_data
+    return entry
+
+
+def mutate_config(
+    content: str,
+    action: str,
+    subnet: str | None = None,
+    pool: str | None = None,
+    options: dict[str, Any] | None = None,
+    original_subnet: str | None = None,
+    reservation: dict[str, str] | None = None,
+    family: int = 4,
+) -> str:
+    config = parse_json(content)
+    section, subnet_key = _section(config, family)
+    subnets = section.setdefault(subnet_key, [])
+    calculation = calculate_subnet(subnet or original_subnet or "")
+    if calculation["family"] != f"ipv{family}":
+        raise ValueError("subnet address family does not match requested family")
+
+    def find(candidate_subnet: str) -> dict[str, Any] | None:
+        return next((c for c in subnets if isinstance(c, dict) and c.get("subnet") == candidate_subnet), None)
+
+    if action == "create":
+        if find(subnet or ""):
+            raise ValueError("subnet already exists")
+        subnets.append(_subnet_entry(subnet or "", pool, options, family))
+    elif action == "update":
+        target = find(original_subnet or subnet or "")
+        if target is None:
+            raise ValueError("subnet not found")
+        managed_keys = {"subnet", "pools", "option-data"}
+        updated = _subnet_entry(subnet or original_subnet or "", pool, options, family)
+        old_subnet = target.get("subnet")
+        for key in list(target.keys()):
+            if key in managed_keys:
+                del target[key]
+        target.update(updated)
+        if old_subnet and old_subnet != target.get("subnet"):
+            target["previous-subnet"] = old_subnet
+    elif action == "delete":
+        target = find(subnet or original_subnet or "")
+        if target is None:
+            raise ValueError("subnet not found")
+        subnets.remove(target)
+    elif action == "reservation":
+        if not reservation:
+            raise ValueError("reservation data is required")
+        address = reservation.get("ip_address", "")
+        parsed_address = ipaddress.ip_address(address)
+        if parsed_address.version != family:
+            raise ValueError("reservation address family does not match subnet")
+        target = find(subnet or "")
+        if target is None:
+            raise ValueError("subnet not found")
+        reservations = target.setdefault("reservations", [])
+        if family == 4:
+            hardware = reservation.get("hw_address", "")
+            if not _valid_mac(hardware):
+                raise ValueError("invalid hardware address")
+            if any(item.get("ip-address") == address or item.get("hw-address") == hardware for item in reservations):
+                raise ValueError("reservation already exists")
+            reservations.append({"hw-address": hardware, "ip-address": address})
+        else:
+            duid = reservation.get("duid", "")
+            if not duid or ":" not in duid:
+                raise ValueError("invalid DUID (expected hex pairs separated by colons)")
+            if any(item.get("ip-address") == address or item.get("duid") == duid for item in reservations):
+                raise ValueError("reservation already exists")
+            reservations.append({"duid": duid, "ip-address": address})
+    else:
+        raise ValueError("unknown mutation action")
+
+    return json.dumps(config, indent=2, sort_keys=False) + "\n"
+
+
+def _valid_mac(value: str) -> bool:
+    parts = value.replace("-", ":").split(":")
+    return len(parts) == 6 and all(len(part) == 2 and all(char in "0123456789abcdefABCDEF" for char in part) for part in parts)
+
+
+def list_leases(lease_file: str) -> list[dict[str, Any]]:
+    try:
+        with open(lease_file, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        return []
+    leases: list[dict[str, Any]] = []
+    current: dict[str, Any] = {}
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("lease "):
+            current = {"address": stripped.split()[1]}
+        elif stripped.startswith("hwaddr ") and current:
+            current["hwaddr"] = stripped.split(None, 1)[1].rstrip(";")
+        elif stripped == "}" and current:
+            leases.append(current)
+            current = {}
+    return leases

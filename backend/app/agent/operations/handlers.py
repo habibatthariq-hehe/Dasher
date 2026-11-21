@@ -1,0 +1,88 @@
+import shutil
+import subprocess
+
+from ..core.config import AgentSettings
+from ..ipc.operations.adapters.dhcp.kea import KeaDHCPServiceAdapter
+from ..ipc.operations.adapters.dns.bind9 import BIND9DNSServiceAdapter
+from ..ipc.operations.adapters.isc import ISCDHCPServiceAdapter
+from ..ipc.operations.systemd.service import SystemdServiceAdapter
+from ..ipc.protocol import AgentRequest
+from . import bind9, isc, kea, transaction
+
+ADAPTERS = {
+    "kea": KeaDHCPServiceAdapter(),
+    "isc": ISCDHCPServiceAdapter(),
+    "bind9": BIND9DNSServiceAdapter(),
+    "systemd": SystemdServiceAdapter(),
+}
+
+COMMAND_ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
+
+
+def _systemd(args: list[str]) -> str:
+    executable = shutil.which("systemctl")
+    if executable is None:
+        return "unavailable"
+    try:
+        result = subprocess.run(
+            [executable, *args],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+            env=COMMAND_ENV,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    return result.stdout.strip() or result.stderr.strip() or "unknown"
+
+
+def dispatch(settings: AgentSettings, request: AgentRequest) -> dict[str, object]:
+    operation = request.operation
+    parameters = request.parameters
+
+    if operation == "system.ping":
+        return {"pong": True}
+    if operation == "system.status":
+        return {"status": "online", "configs": len(settings.config_paths)}
+    if operation == "operations.list":
+        return {"operations": transaction.list_operations(settings)}
+    if operation == "operations.get":
+        return transaction.get_operation(settings, str(parameters["operation_id"]))
+    if operation == "config.list":
+        return transaction.list_configs(settings)
+    if operation == "config.stage":
+        return transaction.stage(settings, parameters)
+    if operation == "config.validate":
+        return transaction.validate(settings, parameters)
+    if operation == "config.apply":
+        return transaction.apply(settings, parameters)
+    if operation == "config.apply.staged":
+        config_key = parameters.get("config", "kea")
+        applied = transaction.apply(settings, {**parameters, "config": config_key})
+        family = 6 if config_key == "kea6" else 4
+        return {**applied, "family": family, "reload": kea._reload_kea(settings, family)}
+    if operation == "config.rollback":
+        return transaction.rollback(settings, parameters)
+
+    if operation == "dhcp.conflicts":
+        return kea.dispatch_kea(settings, request)
+    if operation.startswith(("dhcp.kea.", "dhcp.kea6.")):
+        if operation.startswith("dhcp.kea6."):
+            mapped = operation.replace("dhcp.kea6.", "dhcp.kea.", 1)
+            request = request.model_copy(update={"operation": mapped, "parameters": {**request.parameters, "family": 6}})
+        return kea.dispatch_kea(settings, request)
+    if operation.startswith("dhcp.isc."):
+        return isc.dispatch_isc(settings, request)
+    if operation.startswith("dns.bind9."):
+        return bind9.dispatch_bind9(settings, request)
+    if operation == "systemd.status":
+        return {"detected": ADAPTERS["systemd"].detect(), "status": ADAPTERS["systemd"].get_status()}
+
+    if operation == "systemd.restart":
+        unit = parameters.get("unit")
+        if not isinstance(unit, str) or unit not in settings.service_units:
+            raise ValueError("systemd unit is not allowed")
+        return {"unit": unit, "result": _systemd(["restart", unit])}
+
+    raise ValueError("operation is not implemented")

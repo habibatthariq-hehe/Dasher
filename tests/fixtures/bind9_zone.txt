@@ -1,0 +1,12 @@
+$ORIGIN example.com.
+$TTL 3600
+@ IN SOA ns.example.com. hostmaster.example.com. (
+  2026010101 ; serial
+  604800 ; refresh
+  86400 ; retry
+  2419200 ; expire
+  604800 ; negative cache ttl
+)
+@ 3600 IN NS ns.example.com.
+ns 3600 IN A 192.0.2.1
+www 3600 IN A 192.0.2.10

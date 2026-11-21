@@ -1,0 +1,9 @@
+{
+  "Dhcp6": {
+    "interfaces-config": {"interfaces": ["eth0"]},
+    "subnet6": [
+      {"subnet": "2001:db8:1::/64", "pools": [{"pool": "2001:db8:1::10-2001:db8:1::100"}]}
+    ],
+    "unmanaged-section": {"preserved": true}
+  }
+}

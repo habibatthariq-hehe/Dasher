@@ -10,9 +10,9 @@ The agent runs as root with a narrow IPC interface.
 
 """
 
-from abc import ABC, abstractmethod
 
-from .base import ServiceAdapter
+from ..adapters.base import ServiceAdapter
+
 
 # --- ServiceAdapter (concrete implementation) ---
 class SystemdServiceAdapter(ServiceAdapter):
