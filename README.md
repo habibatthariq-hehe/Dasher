@@ -101,6 +101,8 @@ Tests run in temporary directories with an isolated agent; they never modify hos
 
 ## Documentation & status
 
+- [Running on Debian 12/13 (step-by-step)](docs/RUNNING_ON_DEBIAN.md)
+
 - [Project specification](docs/PROJECT_SPEC.md)
 - [Technical design](docs/TECHNICAL_DESIGN.md)
 - [Architecture diagram](docs/ARCHITECTURE.md)
