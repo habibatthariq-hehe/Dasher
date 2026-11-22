@@ -3,11 +3,21 @@
 **Project:** Dasher Manager (open-source Linux server administration platform)  
 **Repo:** `/home/yusuf/Projects/Dasher`  
 **Git branch:** `master`  
-**Last updated:** After completing M1–M12, UI-to-API wiring, and the DNS deletion workflow.  
+**Last updated:** End of session — all milestones M1–M12 implemented, tested and committed.  
 
 ## Session summary
 
-Across this work all 12 milestones were inspected, implemented, tested and committed, plus UI-to-API wiring and an explicit adoption-token workflow for DNS deletions. See the git log for the three commits: `4af3d76` (M1–M11 + UI), `1f6bfa4` (Debian run guide), `bcb38bd` (M12 packaging).
+Every milestone (M1–M12) was inspected, debugged, fixed and verified in this session, plus three extra pieces of work: full UI-to-API wiring, an adoption-token DNS deletion workflow, and a Debian run guide. All work is committed on `master`.
+
+### Commit history from this session
+
+| Commit | Description |
+|---|---|
+| `4af3d76` | M1–M11 with full stack integration (141 files, +11,188/−829) |
+| `1f6bfa4` | Step-by-step Debian run guide (`docs/RUNNING_ON_DEBIAN.md`) |
+| `bcb38bd` | M12 Debian packaging (23 files, +480/−11) |
+| `04dc33c` | Docs refresh after M12 completion (test count 83 → 94, status tables) |
+| `d1ab934` | CI fix: `stage()` works without a prior frontend build |
 
 ### Milestone status
 
@@ -26,77 +36,127 @@ Across this work all 12 milestones were inspected, implemented, tested and commi
 | M11 Integration and security tests (94 tests) | Done |
 | M12 Debian packaging | Done |
 | UI-to-API wiring (DHCP/DNS/Operations pages) | Done |
+| DNS zone/record deletion with adoption-token workflow | Done |
+| Debian run/verification guide | Done |
 
-## Changes made this session (by milestone)
+## Changes made (by milestone)
 
 ### M1 — Repository and dev environment
-- Removed broken stale top-level `agent/` scaffold (`agent/ipc/operations/adapters/base.py` had a circular self-import).
-- Removed tracked binary `backend/app/__pycache__/main.cpython-315.pyc`; hardened `.gitignore` (`__pycache__`, `*.py[cod]`, `*.db`, `node_modules/`, `dist/`, etc.).
-- Moved design docs into `docs/`: `PROJECT_SPEC.md`, `TECHNICAL_DESIGN.md`, `ARCHITECTURE.md`; added `docs/README.md`; updated references in `plan.md`, `progress.md`.
+- Removed the broken stale top-level `agent/` scaffold (circular self-import).
+- Removed a tracked `.pyc`; hardened `.gitignore` (`__pycache__`, `*.py[cod]`, `*.db`, `node_modules/`, `dist/`, `dist-deb/`, etc.).
+- Moved design docs into `docs/`: `PROJECT_SPEC.md`, `TECHNICAL_DESIGN.md`, `ARCHITECTURE.md`; added `docs/README.md`.
 - Added root `README.md`, `LICENSE` (MIT), `Makefile`, `pyproject.toml` (ruff/pytest config), `backend/requirements-dev.txt`, `.editorconfig`, `.github/workflows/ci.yml`.
-- Added `tests/` (unit/integration/security/fixtures with READMEs), `shared/`, `packaging/` placeholder structures.
-- Added runnable smoke test `tests/unit/test_smoke.py`.
+- Added `tests/` (unit/integration/security/fixtures), `shared/`, `packaging/` structures, and a runnable smoke test.
 
 ### M2 — Backend foundation
-- Restructured backend into packages: `core/config.py`, `core/database.py`, `models/__init__.py`, `schemas/{auth,subnet,dns}.py`, `repositories`, `security`, `services`, `api/v1/router.py`.
-- Fixed all import/ORM/DB blockers: `JSON`, `DeclarativeBase`, `Session` shadowing, lazy engine init, `create_all`, undefined schemas.
-- Added Alembic setup: `backend/alembic.ini`, `backend/migrations/env.py`, versions `0001_initial.py`, later `0002_auth_audit.py`; `backend/requirements.txt`.
-- All routes moved under `/api/v1/`; removed duplicate DHCP routes; localhost-only bind in `__main__`.
+- Restructured backend into `core/`, `models/`, `schemas/`, `repositories/`, `security/`, `services/`, `api/v1/router.py`.
+- Fixed all import/ORM/DB blockers: missing `JSON`, `DeclarativeBase`, `Session` shadowing, lazy engine init, `create_all`, undefined schemas.
+- Added Alembic: `backend/alembic.ini`, `migrations/env.py`, `0001_initial.py`, later `0002_auth_audit.py` (audit IP/user-agent).
+- All routes under `/api/v1/`; removed duplicate DHCP routes; localhost-only bind.
+- Added `reset_engine()` so tests can switch DB paths (fixed a test-isolation bug in M11).
 
 ### M3 — Frontend foundation
-- Wrote complete Vite/TS/Tailwind scaffold: `index.html`, `tsconfig.json`, `vite.config.ts`, `tailwind.config.cjs`, `postcss.config.cjs`, `src/index.css`, `package.json` (correct `@tanstack/react-query`, scripts, dev deps), `package-lock.json`.
-- Replaced placeholder `App.tsx`/`main.tsx`/`PageLayout.tsx` with working React app: `createRoot`, QueryClientProvider, BrowserRouter, AuthProvider, ProtectedRoute, pages (Login, Bootstrap, Dashboard, System, Network, NotFound), API client, types, utils, Status components.
+- Complete Vite/TS/Tailwind scaffold: `index.html`, `tsconfig.json`, `vite.config.ts`, `tailwind.config.cjs`, `postcss.config.cjs`, `src/index.css`, correct `package.json` (`@tanstack/react-query`), `package-lock.json`.
+- Replaced placeholder `App.tsx`/`main.tsx`/`PageLayout.tsx` with `createRoot`, QueryClientProvider, BrowserRouter, AuthProvider, ProtectedRoute, and Login/Bootstrap/Dashboard/System/Network/NotFound pages.
 - Removed stray Python `__init__.py` files from `frontend/src/`.
 
 ### M4 — Authentication & RBAC
-- Rate limiting: `RateLimiter` (5 attempts / 900 s by default, 429 + `Retry-After`).
-- Auth audit logging with IP/user-agent (`audit_logs` extended by Alembic `0002_auth_audit`).
-- First-admin bootstrap (`/auth/status`, `/auth/bootstrap`), password policy (≥12 chars, letter+digit), case-insensitive usernames.
-- HttpOnly/SameSite session cookie + CSRF cookie/header enforcement in `backend/app/main.py` middleware; optional HTTPS enforcement (`DASHER_REQUIRE_HTTPS`).
-- Auth endpoints: login/logout/logout-all/me/users/change-password/sessions/session revoke; Argon2id enforced via `argon2-cffi` (added to requirements), PBKDF2 fallback.
-- Expired-session purge, session listing/revocation, backend-enforced RBAC with `require_roles`.
-- Frontend adapted to cookie auth, CSRF header, and bootstrap page.
+- Rate limiting (`RateLimiter`, 5 attempts / 900 s, 429 + `Retry-After`).
+- Auth audit logging with IP/user-agent.
+- First-admin bootstrap (`/auth/status`, `/auth/bootstrap`), password policy (≥12 chars, letters+digits), case-insensitive usernames.
+- HttpOnly/SameSite session cookie + CSRF header enforcement middleware; optional HTTPS enforcement.
+- Auth endpoints: login/logout/logout-all/me/users/change-password/sessions/session revoke.
+- Argon2id via `argon2-cffi` (PBKDF2 fallback), expired-session purge, backend-enforced RBAC.
 
 ### M5 — Dasher Agent and IPC
-- Replaced placeholder HTTP IPC with a real privileged agent over a Unix Domain Socket:
-  - `backend/app/agent/ipc/server.py`: `SO_PEERCRED` UID/GID verification, `0660` socket, 64 KiB request limit, 10 s timeout, structured errors, JSONL audit log with peer PID/UID/GID.
-  - `backend/app/agent/ipc/protocol.py`: strict Pydantic request model + operation allowlist.
-  - `backend/app/agent/core/config.py`, `core/audit.py`, `operations/transaction.py` (stage/validate/apply/rollback with atomic writes, backups, checksums, symlink/path traversal checks), `operations/handlers.py`.
-- Added backend UDS client (`backend/app/services/agent_client.py`), standalone entrypoint (`python -m backend.app.agent.main`), `make run-agent`, and `backend/app/agent/README.md`.
-- Removed obsolete HTTP IPC modules (`agent/ipc/operations/main.py`, `agent/validators/main.py`).
-- Added `tests/unit/test_agent_ipc.py` (peer denial, allowlist, size limit, audit, full transaction).
+- Real privileged agent over a Unix socket: `SO_PEERCRED` UID/GID checks, `0660` socket, 64 KiB request limit, timeout, structured errors, JSONL audit log.
+- Strict Pydantic request model and operation allowlist.
+- Transaction primitives (stage/validate/apply/rollback with atomic writes, backups, checksums, path checks), operation dispatcher, backend UDS client, standalone entrypoint (`python -m backend.app.agent.main`), `make run-agent`.
+- Removed obsolete HTTP IPC modules.
+- Tests: peer denial, allowlist, oversize requests, audit, full transaction.
 
 ### M6 — System monitoring
-- Added `backend/app/services/monitoring.py`: real CPU/memory/disk/network/uptime/OS info from `/proc`, `/etc`, `iproute2`, `systemctl` (stdlib only; fixed-arg commands).
-- M6 endpoints (`/system/overview`, `/system/resources`, `/system/monitor/*`, `/system/services`, `/network/*`) return live data; frontend pages consume them.
-- Fixed blockers: missing `JSON` import, ORM mapping/sessions, undefined schemas, duplicate routes, localhost binding.
+- `backend/app/services/monitoring.py`: real CPU/memory/disk/network/uptime/OS data from `/proc`, `/etc`, `ip`, `systemctl` (stdlib only, fixed-arg commands).
+- `/system/*` and `/network/*` endpoints return live data; frontend pages consume them.
 
 ### M7 — Kea DHCP adapter (DHCPv4 + DHCPv6)
-- Added `backend/app/agent/operations/kea_config.py` (single source of truth) with family-aware helpers: `calculate_subnet` (v4: /30 max, v6: /126 max; min 10% reserved, capped enumeration via `islice`), `parse_pool`, `list_subnets`, `mutate_config` (create/update/delete/reservation for both families), v4 MAC and v6 DUID reservations, lease parser.
-- Real Kea adapter via agent: detection/status/config, native `kea-dhcp4`/`kea-dhcp6 -t` validation, separate `kea` and `kea6` config paths, backup/apply/rollback, safe fire-and-forget reload.
-- API wiring: `/dhcp/subnets` CRUD, `/dhcp/subnets/calculate`, `/dhcp/leases`, `/dhcp/reservations`, `/dhcp/validate`, `/dhcp/apply`, `/dhcp/status`, `/dhcp/backend` all use agent calls with `family=4|6`.
-- DHCP endpoints require auth/RBAC; audit logged.
-- Updated `docs/PROJECT_SPEC.md` to include Kea/ISC DHCPv6 in scope (ISC v6 read-only in MVP).
-- Added `tests/unit/test_kea.py` and `tests/unit/test_kea_v6.py`.
+- `kea_config.py` helpers: subnet auto-calculation (network/netmask/broadcast/gateway/suggested pool), pools, options, reservations, lease parsing, preservation of unknown JSON sections.
+- Real adapter: detection/status/config, native `kea-dhcp4`/`kea-dhcp6 -t` validation, separate `kea`/`kea6` config paths, backup/apply/rollback, fire-and-forget reload.
+- API wiring: `/dhcp/subnets` CRUD, `/dhcp/subnets/calculate`, `/dhcp/preview`, `/dhcp/apply` with `candidate_id`, `/dhcp/leases`, `/dhcp/reservations`, `/dhcp/conflicts`, `/dhcp/status`.
+- `docs/PROJECT_SPEC.md` updated to include Kea/ISC DHCPv6 (ISC v6 read-only in MVP).
+- Re-inspection found and fixed: detached config references, IPv6 /64 enumeration hang (`islice`), blocking `systemctl reload` timeout, v6 status returning v4 paths, update deleting unmanaged fields, duplicate v6 option names, v6 list reading wrong config.
 
-## Bugs found and fixed during this session (highlights)
+### M8 — ISC DHCP legacy adapter
+- `isc_config.py`: text-preserving parser for `subnet`/`subnet6`/`range`/`range6`, auto calculation, mutation by appending/removing blocks verbatim.
+- Agent operations for detect/status/config/subnets/calculate/validate/preview; v6 read-only; persistent EOL warning.
+- API endpoints `/dhcp/isc/status`, `/subnets`, `/calculate`, `/preview`.
+- Fixed native-validator check and preserved legacy comments/unsupported directives.
 
-- M2: Alembic created no tables (models not imported in `env.py`); agent IPC had invalid `Depends()` signatures; all adapter imports were circular/wrong.
-- M4: session revoke on UUID string -> `AttributeError`; CSRF required on relogin after logout; test harness ordering issues.
-- M5: wrong relative imports in agent handlers; `validate_content` missing `settings` argument; `SO_PEERCRED` fallback handling.
-- M7: detached config references in mutation helpers (reservations not persisted); `list(network.hosts())` hang on IPv6 /64; `systemctl reload` blocking 10 s and timing out agent responses; `kea6.detect` import alias and wrong config path; v6 list reading `kea.conf` instead of `kea6.conf`; lease parser needed multiline format; duplicate `kea_config.py` module removed.
+### M9 — BIND9 DNS adapter
+- `bind9_zone.py`: zone parsing, A/AAAA/CNAME/MX/TXT/NS/PTR validation, duplicate/conflict detection, serial increments, reverse-zone derivation, directive/comment preservation.
+- Agent operations for detect/status/checkconf/zones/zone/records/calculate/zone.preview/zone.apply.
+- API endpoints for status/zones/records/calculate/validate/apply.
+- Fixed record parser offsets, invalid fixture SOA, and staging that wrongly required `"zone"` in zone files.
+- Adoption-token workflow: `adoption_token()`/`verify_adoption()`, `dns.bind9.adoption.token`, `dns.bind9.zone.delete`, token-verified record deletion, API token helpers and DELETE endpoints, UI confirmation card with token entry.
+- DELETE endpoints previously returned 501; now fully implemented.
 
-## Verification baseline (current)
+### M10 — Transaction engine
+- Full state machine: `CREATED → VALIDATING → PREVIEW_READY → BACKUP_CREATED → APPLYING → VERIFYING → SUCCEEDED | ROLLING_BACK → ROLLED_BACK | RECOVERY_REQUIRED`.
+- Persisted operation records with history; stage→apply→rollback linked by IDs.
+- Auto-rollback on verification failure, candidate checksum tamper detection, ownership/permission-aware restore, parent-directory fsync, cross-thread/process locking.
+- Agent operations `operations.list`/`operations.get`; API `/operations` history/detail/rollback.
+
+### M11 — Integration & security tests
+- 5 reusable fixtures (Kea v4/v6, ISC v4/v6, BIND9 zone) and an `IsolatedAgent` helper.
+- 12 integration tests: adapters, backup/restore, agent IPC, migrations, failure paths.
+- 14 security tests: rate limiting, session expiry, RBAC, CSRF, HTTPS enforcement, command injection, path traversal, symlink.
+- Split Makefile targets (`test-unit`, `test-integration`, `test-security`) and expanded CI.
+- Fixed DB engine caching test isolation issue.
+
+### M12 — Debian packaging
+- `packaging/debian/`: control, rules, changelog, compat, source format, install mapping, conffiles, maintainer scripts.
+- `postinst`: creates `dasher` user/group, directories, runs Alembic migrations, enables/starts services.
+- `prerm` stops services; `postrm` purges config but preserves DB/backups by default (`DASHER_PURGE_DATA=1` overrides).
+- Hardened `dasher-backend.service` (unprivileged, localhost) and `dasher-agent.service` (root, restricted paths).
+- Default `/etc/dasher-manager/config.yaml` conffile.
+- `scripts/build_deb.py`, `make deb`, `make deb-verify`; 5 packaging tests; build artifacts gitignored.
+- Fixed CI failure: `stage()` now tolerates a missing `frontend/dist` (fresh checkout); `make deb` still builds frontend first.
+
+### Extra — UI-to-API wiring & docs
+- DHCP page: v4/v6 toggle, auto subnet calculation, preview/apply, ISC status/EOL, conflict banner, lease table.
+- DNS page: zone list, record add/delete, reverse-zone helper, preview/apply, deletion confirmation with adoption token.
+- Operations page: transaction history, state badges, history timeline, rollback.
+- API client/types extended for all of the above; navigation wired.
+- `docs/RUNNING_ON_DEBIAN.md`: full 13-section Debian guide.
+- `README.md`, `plan.md`, `REMAINING_WORK_PLAN.md` kept in sync (test counts, milestone status, technical debt, future roadmap).
+
+## Bugs found and fixed (highlights)
+
+- M2: Alembic created no tables; invalid `Depends()` signatures; circular adapter imports.
+- M4: UUID string passed to SQLAlchemy `Uuid` column; CSRF on relogin; test ordering.
+- M5: wrong relative imports; `validate_content` missing `settings`; runtime `systemctl reload` blocking 10 s.
+- M7: detached config references; IPv6 /64 hang; v6 status paths; update deleting unmanaged fields; duplicate v6 options.
+- M8: missing `value` parameter requirement on delete previews; legacy text preservation.
+- M9: record parser offsets; incomplete SOA fixture; staging wrongly validating zone files as named.conf.
+- M10: apply creating a new operation record instead of resuming staged one.
+- M11: DB engine cached path preventing test isolation; missing `frontend/dist` broke packaging staging in CI.
+- M12: `stage()` assumed a prior frontend build — fixed for fresh checkouts.
+
+## Verification baseline (final)
 
 ```bash
-make test   # 94 tests pass (unit 68, integration 12, security 14; M1-M12 + deletion workflow)
-make lint   # ruff clean
-make build  # frontend type-check + Vite build succeeds
+make test         # 94 tests pass (unit 68, integration 12, security 14; packaging included)
+make test-unit    # 68 pass even without frontend/dist
+make lint         # ruff clean
+make build        # frontend type-check + Vite build
+make deb          # stages complete package tree (dpkg-deb builds .deb on Debian)
+make deb-verify   # 5 packaging tests
+make migrate      # Alembic upgrade/downgrade verified
 ```
 
-Additional checks done: Alembic `0001_initial` → `0002_auth_audit` upgrade/downgrade verified; standalone agent UDS smoke test (ping, config list); M2/M4 regression suites passed earlier; Vite proxy smoke test confirmed cookie auth + CSRF.
+Additional E2E checks: real backend + agent over UDS (bootstrap → auth → DHCP preview/apply → DNS zones → operations); Vite proxy serving the UI and all new API endpoints; zone deletion with/without adoption token via HTTP.
 
-## Run / Deploy (current)
+## Run / deploy
 
 ```bash
 make install
@@ -104,12 +164,14 @@ make migrate
 make run-backend          # 127.0.0.1:8000
 make run-frontend         # http://127.0.0.1:5173
 sudo make run-agent       # root, /run/Dasher-manager/agent.sock
+make deb                  # build Debian package
 ```
+
+See `docs/RUNNING_ON_DEBIAN.md` for the complete walkthrough.
 
 ## Known notes / remaining work
 
 - All milestones M1–M12 are implemented and committed; `git status` is clean.
-- `REMAINING_WORK_PLAN.md` documents the post-MVP improvement backlog and the M12 VM lifecycle verification still outstanding.
-- Vite warns about a ~636 KB JS chunk (Recharts) — non-blocking; code-splitting is in the improvement plan.
-- `datetime.utcnow()` deprecation warnings are non-blocking.
-- See `docs/RUNNING_ON_DEBIAN.md` for the step-by-step run guide; `make deb` builds the package.
+- Remaining: actual install/upgrade/remove/purge verification in disposable Debian 12/13 VMs for the `.deb`.
+- Non-blocking: Vite warns about a ~636 KB JS chunk (Recharts); `datetime.utcnow()` deprecation warnings.
+- See `REMAINING_WORK_PLAN.md` for the post-MVP improvement backlog (diff previews, further adapter depth, observability, platform extensions).
