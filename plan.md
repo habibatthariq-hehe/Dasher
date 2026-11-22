@@ -3,7 +3,7 @@
 ## 1. Project Overview
 - **Name:** Dasher Manager
 - **Type:** Open-source Linux server administration platform (web-based)
-- **Status:** Draft v1.0, pre-development
+- **Status:** v1.0 implemented (M1–M12 complete); original design baseline
 - **Target OS:** Debian 12 (Bookworm) / 13 (Trixie), x86_64
 - **Distribution:** Native `.deb` package + systemd units
 - **Primary Goal:** Centralize Linux server infra management via a web UI while keeping native service behavior intact.

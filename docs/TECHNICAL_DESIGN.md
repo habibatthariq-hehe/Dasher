@@ -2,7 +2,7 @@
 ## Technical Design Document (TDD)
 
 **Document Version:** 1.0  
-**Status:** Draft — Pre-development  
+**Status:** Implemented (v1.0 design; implementation may have evolved)  
 **Related Document:** PROJECT_SPEC.md  
 **Architecture:** Single-server, modular, agent-based  
 **Deployment:** Native Debian Package

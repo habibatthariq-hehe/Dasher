@@ -2,7 +2,7 @@
 ## Project Specification
 
 **Document Version:** 1.0  
-**Status:** Draft — Pre-development  
+**Status:** Implemented (v1.0 scope complete; design baseline document)  
 **Project Type:** Open-source Linux Server Administration Platform  
 **Target OS:** Debian 12 / Debian 13  
 **Deployment:** Native Debian Package (.deb)  
