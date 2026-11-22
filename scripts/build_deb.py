@@ -39,6 +39,19 @@ def copy_tree(source: Path, destination: Path) -> None:
     shutil.copytree(source, destination, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".gitkeep"))
 
 
+def optional_tree(source: Path, destination: Path, label: str) -> None:
+    """Copy a generated directory when present; skip it otherwise.
+
+    Frontend assets are produced by `make build` before `make deb`, but a fresh
+    checkout (or unit-test job) has no dist/ directory. Staging must still work
+    so the layout can be validated independently of build order.
+    """
+    if source.is_dir():
+        copy_tree(source, destination)
+    else:
+        print(f"note: {label} not present at {source}; skipping (run `make build` first for a complete package)")
+
+
 def stage(root: Path) -> Path:
     if root.exists():
         shutil.rmtree(root)
@@ -54,16 +67,18 @@ def stage(root: Path) -> Path:
         target.chmod(target.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
     mappings = [
-        (ROOT / "backend" / "app", root / "usr/lib/dasher-manager/backend/app"),
-        (ROOT / "backend" / "alembic.ini", root / "usr/lib/dasher-manager/backend/alembic.ini"),
-        (ROOT / "backend" / "migrations", root / "usr/lib/dasher-manager/backend/migrations"),
-        (ROOT / "frontend" / "dist", root / "usr/lib/dasher-manager/frontend"),
-        (ROOT / "packaging" / "systemd", root / "lib/systemd/system"),
-        (ROOT / "packaging" / "config", root / "etc/dasher-manager"),
+        (ROOT / "backend" / "app", root / "usr/lib/dasher-manager/backend/app", False),
+        (ROOT / "backend" / "alembic.ini", root / "usr/lib/dasher-manager/backend/alembic.ini", False),
+        (ROOT / "backend" / "migrations", root / "usr/lib/dasher-manager/backend/migrations", False),
+        (ROOT / "frontend" / "dist", root / "usr/lib/dasher-manager/frontend", True),
+        (ROOT / "packaging" / "systemd", root / "lib/systemd/system", False),
+        (ROOT / "packaging" / "config", root / "etc/dasher-manager", False),
     ]
-    for source, destination in mappings:
+    for source, destination, optional in mappings:
         if source.is_dir():
             copy_tree(source, destination)
+        elif optional:
+            optional_tree(source, destination, source.relative_to(ROOT).as_posix())
         else:
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, destination)
