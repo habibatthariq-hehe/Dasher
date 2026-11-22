@@ -1,0 +1,28 @@
+[Unit]
+Description=Dasher Manager backend API
+Documentation=https://github.com/dasher-manager/dasher-manager
+After=network.target dasher-agent.service
+Wants=dasher-agent.service
+
+[Service]
+Type=simple
+User=dasher
+Group=dasher
+WorkingDirectory=/usr/lib/dasher-manager
+Environment=PYTHONUNBUFFERED=1
+Environment=DASHER_DB_PATH=/var/lib/dasher-manager/Dasher.db
+Environment=DASHER_AGENT_SOCKET=/run/dasher-manager/agent.sock
+ExecStart=/usr/bin/python3 -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+Restart=on-failure
+RestartSec=5s
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadOnlyPaths=/usr/lib/dasher-manager /etc/dasher-manager
+ReadWritePaths=/var/lib/dasher-manager /var/log/dasher-manager
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

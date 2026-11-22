@@ -1,0 +1,61 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts.build_deb import ROOT, stage
+
+
+class PackagingTest(unittest.TestCase):
+    def test_debian_metadata_present(self):
+        debian = ROOT / "packaging" / "debian"
+        for name in ("control", "rules", "changelog", "conffiles", "dasher-manager.install",
+                     "dasher-manager.postinst", "dasher-manager.prerm", "dasher-manager.postrm"):
+            self.assertTrue((debian / name).is_file(), f"missing {name}")
+        self.assertIn("Package: dasher-manager", (debian / "control").read_text())
+
+    def test_maintainer_scripts_lifecycle(self):
+        debian = ROOT / "packaging" / "debian"
+        postinst = (debian / "dasher-manager.postinst").read_text()
+        prerm = (debian / "dasher-manager.prerm").read_text()
+        postrm = (debian / "dasher-manager.postrm").read_text()
+        self.assertIn("adduser --system", postinst)
+        self.assertIn("alembic upgrade head", postinst)
+        self.assertIn("systemctl stop", prerm)
+        self.assertIn("purge", postrm)
+        self.assertIn("# preserve /var/lib/dasher-manager", postrm)
+        self.assertIn("DASHER_PURGE_DATA", postrm)
+
+    def test_systemd_units_present(self):
+        units = ROOT / "packaging" / "systemd"
+        backend = (units / "dasher-backend.service").read_text()
+        agent = (units / "dasher-agent.service").read_text()
+        self.assertIn("User=dasher", backend)
+        self.assertIn("User=root", agent)
+        self.assertIn("ProtectSystem=strict", agent)
+        self.assertIn("Environment=DASHER_AGENT_SOCKET", agent)
+
+    def test_staged_tree_layout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = stage(Path(tmp) / "package")
+            for path in (
+                "DEBIAN/control", "DEBIAN/postinst", "DEBIAN/prerm", "DEBIAN/postrm",
+                "usr/lib/dasher-manager/backend/app/main.py",
+                "usr/lib/dasher-manager/backend/alembic.ini",
+                "usr/lib/dasher-manager/backend/migrations/versions/0001_initial.py",
+                "lib/systemd/system/dasher-backend.service",
+                "lib/systemd/system/dasher-agent.service",
+                "etc/dasher-manager/config.yaml",
+                "var/lib/dasher-manager/backups",
+                "var/lib/dasher-manager/operations",
+                "var/log/dasher-manager",
+                "run/dasher-manager",
+            ):
+                self.assertTrue((root / path).exists(), f"missing staged path: {path}")
+
+    def test_conffile_declared(self):
+        debian = ROOT / "packaging" / "debian"
+        self.assertIn("/etc/dasher-manager/config.yaml", (debian / "conffiles").read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()

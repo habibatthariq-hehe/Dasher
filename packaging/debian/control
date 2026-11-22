@@ -1,0 +1,21 @@
+Source: dasher-manager
+Section: net
+Priority: optional
+Maintainer: Dasher Manager Contributors <maintainers@dasher-manager.invalid>
+Build-Depends: debhelper-compat (= 13), dh-python, python3-all, python3-setuptools, python3-pip, nodejs, npm
+Standards-Version: 4.6.2
+Homepage: https://github.com/dasher-manager/dasher-manager
+Rules-Requires-Root: no
+
+Package: dasher-manager
+Architecture: amd64
+Depends: ${python3:Depends}, ${misc:Depends}, python3, python3-fastapi, python3-sqlalchemy, python3-alembic, python3-argon2, adduser
+Recommends: kea-dhcp4-server, bind9
+Suggests: isc-dhcp-server
+Description: web-based Linux server administration platform
+ Dasher Manager provides a centralized web interface for monitoring a Linux
+ server and managing DHCP (Kea and legacy ISC) and BIND9 DNS configuration.
+ .
+ Privileged operations are delegated to a restricted root agent over a local
+ Unix socket. Native service configuration remains authoritative and all
+ changes are validated, backed up, audited and recoverable.

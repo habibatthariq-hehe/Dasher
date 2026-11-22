@@ -1,9 +1,9 @@
-.PHONY: help install install-backend install-frontend migrate run-backend run-agent run-frontend test test-unit test-integration test-security lint build clean
+.PHONY: help install install-backend install-frontend migrate run-backend run-agent run-frontend test test-unit test-integration test-security lint build deb deb-verify install-deb clean
 
 PYTHON ?= python
 
 help:
-	@echo "Targets: install migrate run-backend run-agent run-frontend test test-unit test-integration test-security lint build clean"
+	@echo "Targets: install migrate run-backend run-agent run-frontend test test-unit test-integration test-security lint build deb deb-verify clean"
 
 install: install-backend install-frontend
 
@@ -43,6 +43,16 @@ lint:
 build:
 	cd frontend && npm run build
 
+deb:
+	$(MAKE) build
+	$(PYTHON) scripts/build_deb.py --out dist-deb
+
+deb-verify:
+	$(PYTHON) -m unittest tests.unit.test_packaging -v
+
+install-deb:
+	$(PYTHON) scripts/build_deb.py --install-root $(DESTDIR)
+
 clean:
 	find . -type d -name __pycache__ -prune -exec rm -rf {} +
-	rm -rf frontend/dist .pytest_cache
+	rm -rf frontend/dist .pytest_cache dist-deb

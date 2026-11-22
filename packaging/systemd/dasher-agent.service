@@ -1,0 +1,40 @@
+[Unit]
+Description=Dasher Manager privileged agent
+Documentation=https://github.com/dasher-manager/dasher-manager
+After=network.target
+ConditionPathExists=/usr/lib/dasher-manager/backend/app/agent/main.py
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=/usr/lib/dasher-manager
+Environment=PYTHONUNBUFFERED=1
+Environment=DASHER_AGENT_SOCKET=/run/dasher-manager/agent.sock
+Environment=DASHER_AGENT_STAGING=/var/lib/dasher-manager/operations
+Environment=DASHER_AGENT_BACKUPS=/var/lib/dasher-manager/backups
+Environment=DASHER_AGENT_LOG=/var/log/dasher-manager/agent.log
+Environment=DASHER_BACKEND_UID=dasher
+Environment=DASHER_BACKEND_GID=dasher
+ExecStart=/usr/bin/python3 -m backend.app.agent.main
+Restart=on-failure
+RestartSec=5s
+
+# Hardening: the agent needs root to write service configs but not extra capabilities.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+PrivateTmp=true
+ReadWritePaths=/etc/kea /etc/dhcp /etc/bind /var/lib/dasher-manager /var/log/dasher-manager /run/dasher-manager
+ReadOnlyPaths=/usr/lib/dasher-manager /etc/dasher-manager
+UMask=0007
+
+[Install]
+WantedBy=multi-user.target

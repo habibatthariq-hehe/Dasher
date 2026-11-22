@@ -1,0 +1,26 @@
+#!/usr/bin/make -f
+
+export DH_VERBOSE=1
+export PYBUILD_NAME=dasher-manager
+export DEB_BUILD_MAINT_OPTIONS=hardening=+all
+
+%:
+	dh $@ --with python3
+
+override_dh_auto_clean:
+	$(MAKE) clean || true
+
+override_dh_auto_build:
+	cd frontend && npm ci && npm run build
+
+override_dh_auto_test:
+	$(MAKE) test
+
+override_dh_auto_install:
+	$(MAKE) DESTDIR=$(CURDIR)/debian/dasher-manager install-deb
+
+override_dh_installsystemd:
+	dh_installsystemd --no-enable --no-start dasher-agent.service dasher-backend.service
+
+override_dh_python3:
+	dh_python3 /usr/lib/dasher-manager

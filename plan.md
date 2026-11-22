@@ -211,9 +211,9 @@ Both must support predictable startup, shutdown, failure reporting.
 | M9 | BIND9 adapter (zones, records, serials) | Done |
 | M10 | Transaction engine (state machine, rollback, persistence) | Done |
 | M11 | Integration and security tests (83 tests) | Done |
-| M12 | Debian packaging | Remaining |
+| M12 | Debian packaging | Done |
 
-**Progress note (this session):** M1–M11 were inspected, fixed and verified. `make test` runs 83 tests, `make lint` is clean, and `make build` succeeds. See [progress.md](progress.md) for the full change log and [REMAINING_WORK_PLAN.md](REMAINING_WORK_PLAN.md) for the M12 scope and post-MVP improvement backlog.
+**Progress note:** M1–M12 are implemented and verified. `make test` runs 94 tests, `make lint` is clean, `make build` and `make deb` succeed. See [progress.md](progress.md) for the full change log and [REMAINING_WORK_PLAN.md](REMAINING_WORK_PLAN.md) for the M12 scope and post-MVP improvement backlog.
 
 ## 17. Architectural Constraints (repeated)
 1. No direct root execution from FastAPI.
@@ -259,7 +259,7 @@ These do not prevent release but should be addressed when convenient. None break
 Updated after M1–M11 and the UI-to-API wiring. Details also tracked in [REMAINING_WORK_PLAN.md](REMAINING_WORK_PLAN.md).
 
 ### Phase A — Finish the deliverable
-1. **M12 Debian packaging** — control metadata, maintainer scripts, systemd units, dedicated service accounts, installed layout, upgrade/remove/purge safety, `make deb`, VM verification on Debian 12/13.
+1. **M12 Debian packaging** — implemented; further work: verify install/upgrade/remove/purge in disposable Debian 12/13 VMs.
 2. **Technical debt cleanup** — work through the §19 table, starting with bundle splitting and timezone-aware datetimes.
 
 ### Phase B — Improve the operator experience

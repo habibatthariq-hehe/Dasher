@@ -1,0 +1,8 @@
+backend/app                          usr/lib/dasher-manager/backend/app
+backend/alembic.ini                  usr/lib/dasher-manager/backend
+backend/migrations                   usr/lib/dasher-manager/backend/migrations
+backend/requirements.txt             usr/lib/dasher-manager/backend
+frontend/dist                        usr/lib/dasher-manager/frontend
+packaging/systemd/dasher-backend.service lib/systemd/system
+packaging/systemd/dasher-agent.service   lib/systemd/system
+packaging/config/config.yaml         etc/dasher-manager

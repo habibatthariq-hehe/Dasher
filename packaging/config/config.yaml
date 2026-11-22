@@ -1,0 +1,29 @@
+# Dasher Manager default configuration
+# Installed as /etc/dasher-manager/config.yaml (conffile; preserved on upgrade).
+
+database:
+  path: /var/lib/dasher-manager/Dasher.db
+
+backend:
+  host: 127.0.0.1
+  port: 8000
+
+agent:
+  socket: /run/dasher-manager/agent.sock
+  staging_dir: /var/lib/dasher-manager/operations
+  backup_dir: /var/lib/dasher-manager/backups
+  log_path: /var/log/dasher-manager/agent.log
+  config_paths:
+    kea: /etc/kea/kea-dhcp4.conf
+    kea6: /etc/kea/kea-dhcp6.conf
+    isc: /etc/dhcp/dhcpd.conf
+    isc6: /etc/dhcp/dhcpd6.conf
+    bind9: /etc/bind/named.conf
+  zone_dir: /etc/bind/zones
+
+security:
+  cookie_secure: false
+  require_https: false
+  session_hours: 1
+  login_rate_limit: 5
+  login_window_seconds: 900

@@ -1,0 +1,32 @@
+#!/bin/sh
+set -e
+source_dir=/usr/lib/dasher-manager
+data_dir=/var/lib/dasher-manager
+
+case "$1" in
+  configure)
+    getent passwd dasher >/dev/null 2>&1 || \
+      adduser --system --group --no-create-home --home /nonexistent --shell /usr/sbin/nologin dasher
+    getent group dasher >/dev/null 2>&1 || addgroup --system dasher
+
+    install -d -o dasher -g dasher -m 0750 "$data_dir" \
+      "$data_dir/backups" "$data_dir/operations" "$data_dir/transactions"
+    install -d -o dasher -g dasher -m 0750 /var/log/dasher-manager
+    install -d -o dasher -g dasher -m 0750 /run/dasher-manager
+
+    if [ -f "$source_dir/backend/alembic.ini" ]; then
+      su -s /bin/sh dasher -c "cd $source_dir/backend && alembic upgrade head" || \
+        echo "dasher-manager: migration failed; inspect logs" >&2
+    fi
+
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    systemctl enable dasher-backend.service dasher-agent.service >/dev/null 2>&1 || true
+    systemctl restart dasher-backend.service dasher-agent.service >/dev/null 2>&1 || true
+    ;;
+  abort-upgrade|abort-remove|abort-deconfigure)
+    ;;
+  *) echo "postinst called with unknown argument '$1'" >&2; exit 1 ;;
+esac
+
+#DEBHELPER#
+exit 0

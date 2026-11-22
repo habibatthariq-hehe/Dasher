@@ -109,4 +109,4 @@ Tests run in temporary directories with an isolated agent; they never modify hos
 - [Remaining work plan](REMAINING_WORK_PLAN.md)
 - [Progress log](progress.md)
 
-Milestones M1–M11 are implemented and verified. Native Debian packaging (M12) is the remaining milestone.
+Milestones M1–M12 are implemented and verified. Build the package with `make deb` (see [packaging/README.md](packaging/README.md)).

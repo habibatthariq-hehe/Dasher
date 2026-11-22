@@ -88,7 +88,7 @@ This session inspected and fixed milestones M1–M7, added Kea DHCPv6 support, a
 ## Verification baseline (current)
 
 ```bash
-make test   # 89 tests pass (unit 63, integration 12, security 14; M1-M11 + deletion workflow)
+make test   # 94 tests pass (unit 68, integration 12, security 14; M1-M12 + deletion workflow)
 make lint   # ruff clean
 make build  # frontend type-check + Vite build succeeds
 ```

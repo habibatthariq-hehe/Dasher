@@ -275,7 +275,7 @@ Logs:
 
 ## 13. What is not production-ready yet
 
-- M12 Debian packaging is not implemented — no `.deb`, systemd units, or upgrade scripts.
+- M12 Debian packaging is implemented; build it with `make deb` and install in a disposable VM. VM lifecycle verification is still outstanding.
 - Backend binds localhost only; use a reverse proxy with HTTPS for remote access.
 - No multi-server support; single-server only.
 - Run on a disposable machine until you've validated the adapter workflows you intend to use.

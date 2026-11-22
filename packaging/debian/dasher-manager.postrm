@@ -1,0 +1,17 @@
+#!/bin/sh
+set -e
+case "$1" in
+  purge)
+    systemctl disable dasher-backend.service dasher-agent.service >/dev/null 2>&1 || true
+    rm -rf /etc/dasher-manager /var/log/dasher-manager /run/dasher-manager
+    # preserve /var/lib/dasher-manager (DB, backups, transactions) by default
+    if [ -f /etc/dasher-manager/purge-data ] || [ "${DASHER_PURGE_DATA:-0}" = "1" ]; then
+      rm -rf /var/lib/dasher-manager
+    fi
+    deluser --system dasher >/dev/null 2>&1 || true
+    ;;
+  remove|upgrade|failed-upgrade|abort-install|abort-upgrade|disappear) ;;
+  *) echo "postrm called with unknown argument '$1'" >&2; exit 1 ;;
+esac
+#DEBHELPER#
+exit 0

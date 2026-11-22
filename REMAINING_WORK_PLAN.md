@@ -32,7 +32,7 @@ Milestones M1–M11 are complete and verified:
 5. Backend-enforced RBAC and audit logging for every administrative operation.
 6. No arbitrary shell execution; fixed executables, argument arrays, timeouts.
 
-## 3. Remaining committed work — M12: Debian packaging
+## 3. M12: Debian packaging (implemented)
 
 **Goal:** a native `.deb` that installs cleanly on Debian 12/13 without touching existing DHCP/DNS config.
 
