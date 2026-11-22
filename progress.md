@@ -3,28 +3,29 @@
 **Project:** Dasher Manager (open-source Linux server administration platform)  
 **Repo:** `/home/yusuf/Projects/Dasher`  
 **Git branch:** `master`  
-**Last updated:** This session (M1–M7 inspected/fixed; M8–M12 remaining)  
+**Last updated:** After completing M1–M12, UI-to-API wiring, and the DNS deletion workflow.  
 
 ## Session summary
 
-This session inspected and fixed milestones M1–M7, added Kea DHCPv6 support, and wrote a remaining work plan. All work is in the working tree (not committed).
+Across this work all 12 milestones were inspected, implemented, tested and committed, plus UI-to-API wiring and an explicit adoption-token workflow for DNS deletions. See the git log for the three commits: `4af3d76` (M1–M11 + UI), `1f6bfa4` (Debian run guide), `bcb38bd` (M12 packaging).
 
-### Milestone status (as of this session)
+### Milestone status
 
 | Milestone | Status |
 |---|---|
-| M1 Repository and dev environment | Inspected + fixed |
-| M2 Backend foundation | Inspected + fixed |
-| M3 Frontend foundation | Inspected + fixed |
-| M4 Authentication & RBAC | Inspected + fixed |
-| M5 Dasher Agent and IPC | Inspected + fixed |
-| M6 System monitoring | Inspected + fixed |
-| M7 Kea DHCP adapter (DHCPv4 + DHCPv6) | Inspected + fixed (re-inspected; remaining bugs fixed) |
-| M8 ISC legacy adapter | Not inspected (validate/import touched earlier) |
-| M9 BIND9 DNS adapter | Not inspected (validate/import touched earlier) |
-| M10 Transaction engine | Not inspected (basic stage/backup/apply/rollback in M5/M7) |
-| M11 Integration and security tests | Not inspected (unit/smoke scaffold added) |
-| M12 Debian packaging | Not inspected (placeholder dirs only) |
+| M1 Repository and dev environment | Done |
+| M2 Backend foundation | Done |
+| M3 Frontend foundation | Done |
+| M4 Authentication & RBAC | Done |
+| M5 Dasher Agent and IPC | Done |
+| M6 System monitoring | Done |
+| M7 Kea DHCP adapter (DHCPv4 + DHCPv6) | Done |
+| M8 ISC legacy adapter (DHCPv4 + read-only DHCPv6) | Done |
+| M9 BIND9 adapter (zones, records, deletion workflow) | Done |
+| M10 Transaction engine (state machine, rollback, persistence) | Done |
+| M11 Integration and security tests (94 tests) | Done |
+| M12 Debian packaging | Done |
+| UI-to-API wiring (DHCP/DNS/Operations pages) | Done |
 
 ## Changes made this session (by milestone)
 
@@ -107,8 +108,8 @@ sudo make run-agent       # root, /run/Dasher-manager/agent.sock
 
 ## Known notes / remaining work
 
-- `REMAINING_WORK_PLAN.md` documents M8–M12 in detail.
-- M8 ISC legacy adapter, M9 BIND9 adapter, M10 transaction engine hardening, M11 integration/security tests, M12 Debian packaging remain.
-- Vite warns about a ~614 KB JS chunk (Recharts) — non-blocking.
+- All milestones M1–M12 are implemented and committed; `git status` is clean.
+- `REMAINING_WORK_PLAN.md` documents the post-MVP improvement backlog and the M12 VM lifecycle verification still outstanding.
+- Vite warns about a ~636 KB JS chunk (Recharts) — non-blocking; code-splitting is in the improvement plan.
 - `datetime.utcnow()` deprecation warnings are non-blocking.
-- No commit has been made in this session; changes are in the working tree.
+- See `docs/RUNNING_ON_DEBIAN.md` for the step-by-step run guide; `make deb` builds the package.

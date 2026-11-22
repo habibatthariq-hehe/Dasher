@@ -1,11 +1,11 @@
 # Dasher Manager — Project Plan & Roadmap
 
-**Document status:** living plan — updated after milestones M1–M11 were implemented and verified.
+**Document status:** living plan — updated after milestones M1–M12 were implemented and verified.
 **Reference specs:** [docs/PROJECT_SPEC.md](docs/PROJECT_SPEC.md), [docs/TECHNICAL_DESIGN.md](docs/TECHNICAL_DESIGN.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [progress.md](progress.md).
 
 ## 1. Current state
 
-Milestones M1–M11 are complete and verified:
+Milestones M1–M12 are complete and verified:
 
 | Milestone | Delivered |
 |---|---|
@@ -19,9 +19,12 @@ Milestones M1–M11 are complete and verified:
 | M8 | ISC DHCP legacy adapter (v4 + read-only v6), EOL warning, text preservation |
 | M9 | BIND9 zones and records, serial management, native validators, preview/apply |
 | M10 | Transaction state machine with persistence, auto-rollback, locking, fsync |
-| M11 | 83 tests: unit, integration, security, failure paths, fixtures, CI targets |
+| M11 | 94 tests: unit, integration, security, failure paths, packaging, fixtures, CI targets |
+| M12 | Debian package metadata, maintainer scripts, systemd units, `make deb`, packaging tests |
 
-**Verification baseline:** `make test` (83 passing), `make lint` (clean), `make build` (frontend builds), Alembic upgrade/downgrade verified.
+Additional work: UI-to-API wiring (DHCP/DNS/Operations pages) and an adoption-token deletion workflow.
+
+**Verification baseline:** `make test` (94 passing), `make lint` (clean), `make build` (frontend builds), `make deb` (package tree staging), Alembic upgrade/downgrade verified.
 
 ## 2. Guiding principles (unchanged)
 
@@ -49,9 +52,7 @@ Milestones M1–M11 are complete and verified:
 These are enhancements beyond the current MVP commitment, ordered by suggested priority.
 
 ### P1 — Complete the operator workflow
-- **DHCP/DNS pages in the frontend.** The API is implemented, but the UI currently covers dashboard/system/network only. Add DHCP overview/subnets and DNS zones/records pages that consume preview/apply endpoints and render diffs.
-- **Operations UI.** Show transaction history, states and rollback actions on `/operations`; currently the backend exposes them but the frontend has no page.
-- **Real diff preview.** Return a structured unified diff from preview endpoints so the UI can highlight exactly what changes.
+- **Real diff preview.** Return a structured unified diff from preview endpoints so the UI can highlight exact changes instead of the whole candidate (DHCP/DNS/Operations pages are already implemented and wired to the API).
 
 ### P1 — Security hardening
 - **XSS/CSRF frontend tests.** Add a frontend test runner (Vitest + Testing Library) to verify CSRF header handling and safe rendering of API data.
@@ -97,6 +98,6 @@ Rationale: ship a distributable package first, then close the gap between the ma
 
 - Implemented behind the agent/RBAC model with audit logging.
 - Covered by unit tests plus integration tests in isolated environments.
-- `make test`, `make lint`, `make build` all pass.
+- `make test`, `make lint`, `make build`, `make deb` all pass.
 - Documentation (README / design docs) updated alongside the change.
 - No unmanaged service configuration overwritten.

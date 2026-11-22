@@ -210,7 +210,7 @@ Both must support predictable startup, shutdown, failure reporting.
 | M8 | ISC legacy adapter (v4 + read-only v6) | Done |
 | M9 | BIND9 adapter (zones, records, serials) | Done |
 | M10 | Transaction engine (state machine, rollback, persistence) | Done |
-| M11 | Integration and security tests (83 tests) | Done |
+| M11 | Integration and security tests (94 tests) | Done |
 | M12 | Debian packaging | Done |
 
 **Progress note:** M1–M12 are implemented and verified. `make test` runs 94 tests, `make lint` is clean, `make build` and `make deb` succeed. See [progress.md](progress.md) for the full change log and [REMAINING_WORK_PLAN.md](REMAINING_WORK_PLAN.md) for the M12 scope and post-MVP improvement backlog.
@@ -256,7 +256,7 @@ These do not prevent release but should be addressed when convenient. None break
 
 ## 20. Future planning & feature improvement roadmap
 
-Updated after M1–M11 and the UI-to-API wiring. Details also tracked in [REMAINING_WORK_PLAN.md](REMAINING_WORK_PLAN.md).
+Updated after M1–M12, UI-to-API wiring, and the DNS deletion workflow. Details also tracked in [REMAINING_WORK_PLAN.md](REMAINING_WORK_PLAN.md).
 
 ### Phase A — Finish the deliverable
 1. **M12 Debian packaging** — implemented; further work: verify install/upgrade/remove/purge in disposable Debian 12/13 VMs.
@@ -286,4 +286,4 @@ Updated after M1–M11 and the UI-to-API wiring. Details also tracked in [REMAIN
 
 Each future item must preserve the established boundaries: no direct root execution from FastAPI, no arbitrary shell API, native configuration authoritative, adapter-level preservation of unmanaged settings, backend-enforced RBAC, and full audit logging. Definition of done: unit + integration + security tests pass (`make test`), `make lint` and `make build` clean, docs updated.
 
-**End of Build Plan** — v1.2, updated from docs/ARCHITECTURE.md, docs/TECHNICAL_DESIGN.md, docs/PROJECT_SPEC.md and the implemented state of milestones M1–M11 plus UI-to-API wiring.
+**End of Build Plan** — v1.2, updated from docs/ARCHITECTURE.md, docs/TECHNICAL_DESIGN.md, docs/PROJECT_SPEC.md and the implemented state of milestones M1–M12, UI-to-API wiring, and the DNS deletion workflow.

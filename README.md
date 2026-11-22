@@ -3,7 +3,7 @@
 A web-based administration platform for Linux network services. Dasher Manager gives administrators one interface to inspect a server, manage DHCP and DNS configuration safely, and keep an audit trail — without replacing the native services themselves.
 
 - **Target platform:** Debian 12 (Bookworm) / 13 (Trixie), x86_64
-- **Distribution:** native `.deb` package (packaging in progress)
+- **Distribution:** native `.deb` package
 - **Architecture:** single server, unprivileged FastAPI backend + restricted root agent
 - **License:** MIT
 
@@ -89,12 +89,14 @@ A typical safe change flow is: `POST /api/v1/dhcp/preview` → review the diff/c
 ## Quality checks
 
 ```bash
-make test              # all 83 tests (unit + integration + security)
+make test              # all 94 tests (unit + integration + security + packaging)
 make test-unit
 make test-integration
 make test-security
 make lint              # ruff
 make build             # frontend type-check + production build
+make deb               # build the Debian package (dist-deb/)
+make deb-verify        # packaging tests
 ```
 
 Tests run in temporary directories with an isolated agent; they never modify host DHCP/DNS configuration. CI runs the same checks on Python 3.11/3.13 and Node 20.
