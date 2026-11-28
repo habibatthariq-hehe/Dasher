@@ -1,5 +1,6 @@
 import ipaddress
 import json
+import zlib
 from itertools import islice
 from typing import Any
 
@@ -59,8 +60,80 @@ def parse_pool(pool: str, network: str) -> dict[str, str]:
     return {"first": str(start), "last": str(end)}
 
 
+def _strip_comments(content: str) -> str:
+    output: list[str] = []
+    index = 0
+    in_string = False
+    escaped = False
+    while index < len(content):
+        char = content[index]
+        if in_string:
+            output.append(char)
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            index += 1
+            continue
+        if char == '"':
+            in_string = True
+            output.append(char)
+            index += 1
+            continue
+        if char == "/" and index + 1 < len(content):
+            following = content[index + 1]
+            if following == "/":
+                while index < len(content) and content[index] not in "\r\n":
+                    index += 1
+                continue
+            if following == "*":
+                end = content.find("*/", index + 2)
+                index = len(content) if end == -1 else end + 2
+                continue
+        output.append(char)
+        index += 1
+    return "".join(output)
+
+
+def _normalize_json(content: str) -> str:
+    cleaned = _strip_comments(content)
+    output: list[str] = []
+    index = 0
+    in_string = False
+    escaped = False
+    while index < len(cleaned):
+        char = cleaned[index]
+        if in_string:
+            output.append(char)
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            index += 1
+            continue
+        if char == '"':
+            in_string = True
+            output.append(char)
+            index += 1
+            continue
+        if char == ",":
+            next_index = index + 1
+            while next_index < len(cleaned) and cleaned[next_index].isspace():
+                next_index += 1
+            if next_index < len(cleaned) and cleaned[next_index] in "}]":
+                index += 1
+                continue
+        output.append(char)
+        index += 1
+    return "".join(output)
+
+
 def parse_json(content: str) -> dict[str, Any]:
-    parsed = json.loads(content)
+    parsed = json.loads(_normalize_json(content))
     if not isinstance(parsed, dict):
         raise ValueError("Kea configuration must be a JSON object")
     return parsed
@@ -107,6 +180,14 @@ def _subnet_entry(subnet: str, pool: str | None, options: dict[str, Any] | None,
     return entry
 
 
+def _assign_subnet_id(entry: dict[str, Any], subnets: list[Any], subnet: str, family: int) -> None:
+    used = {item.get("id") for item in subnets if isinstance(item, dict)}
+    identifier = zlib.crc32(f"{family}:{subnet}".encode("utf-8")) % (2**32 - 2) + 1
+    while identifier in used:
+        identifier = identifier % (2**32 - 2) + 1
+    entry["id"] = identifier
+
+
 def mutate_config(
     content: str,
     action: str,
@@ -130,7 +211,9 @@ def mutate_config(
     if action == "create":
         if find(subnet or ""):
             raise ValueError("subnet already exists")
-        subnets.append(_subnet_entry(subnet or "", pool, options, family))
+        created = _subnet_entry(subnet or "", pool, options, family)
+        _assign_subnet_id(created, subnets, subnet or "", family)
+        subnets.append(created)
     elif action == "update":
         target = find(original_subnet or subnet or "")
         if target is None:
@@ -142,6 +225,8 @@ def mutate_config(
             if key in managed_keys:
                 del target[key]
         target.update(updated)
+        if target.get("id") is None:
+            _assign_subnet_id(target, subnets, subnet or original_subnet or "", family)
         if old_subnet and old_subnet != target.get("subnet"):
             target["previous-subnet"] = old_subnet
     elif action == "delete":

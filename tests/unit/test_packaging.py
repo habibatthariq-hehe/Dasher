@@ -19,7 +19,8 @@ class PackagingTest(unittest.TestCase):
         prerm = (debian / "dasher-manager.prerm").read_text()
         postrm = (debian / "dasher-manager.postrm").read_text()
         self.assertIn("adduser --system", postinst)
-        self.assertIn("alembic upgrade head", postinst)
+        self.assertIn("python3 -m alembic upgrade head", postinst)
+        self.assertIn("DASHER_DB_PATH=", postinst)
         self.assertIn("systemctl stop", prerm)
         self.assertIn("purge", postrm)
         self.assertIn("# preserve /var/lib/dasher-manager", postrm)
@@ -33,6 +34,12 @@ class PackagingTest(unittest.TestCase):
         self.assertIn("User=root", agent)
         self.assertIn("ProtectSystem=strict", agent)
         self.assertIn("Environment=DASHER_AGENT_SOCKET", agent)
+
+    def test_optional_readwrite_paths_tolerate_missing_dirs(self):
+        agent = (ROOT / "packaging" / "systemd" / "dasher-agent.service").read_text()
+        paths = next(line for line in agent.splitlines() if line.startswith("ReadWritePaths="))
+        for directory in ("/etc/kea", "/etc/dhcp", "/etc/bind"):
+            self.assertIn(f"-{directory}", paths)
 
     def test_staged_tree_layout(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -3,11 +3,11 @@
 **Project:** Dasher Manager (open-source Linux server administration platform)  
 **Repo:** `/home/yusuf/Projects/Dasher`  
 **Git branch:** `master`  
-**Last updated:** End of session — all milestones M1–M12 implemented, tested and committed.  
+**Last updated:** Post-MVP session — P1 features implemented, `.deb` validated on a Debian 13 VM; changes are uncommitted in the working tree.  
 
 ## Session summary
 
-Every milestone (M1–M12) was inspected, debugged, fixed and verified in this session, plus three extra pieces of work: full UI-to-API wiring, an adoption-token DNS deletion workflow, and a Debian run guide. All work is committed on `master`.
+Every milestone (M1–M12) was inspected, debugged, fixed and verified in the original session, plus three extra pieces of work: full UI-to-API wiring, an adoption-token DNS deletion workflow, and a Debian run guide. The follow-up session added structured unified-diff previews, Vitest frontend security tests, and real-service validation of the Debian package on a VM.
 
 ### Commit history from this session
 
@@ -38,6 +38,9 @@ Every milestone (M1–M12) was inspected, debugged, fixed and verified in this s
 | UI-to-API wiring (DHCP/DNS/Operations pages) | Done |
 | DNS zone/record deletion with adoption-token workflow | Done |
 | Debian run/verification guide | Done |
+| P1 structured unified-diff previews (DHCP/DNS/Operations) | Done |
+| P1 Vitest frontend security tests (CSRF/XSS) | Done |
+| `.deb` install/upgrade verification on Debian 13 VM | Done (preview-only against real Kea/ISC/BIND9) |
 
 ## Changes made (by milestone)
 
@@ -130,6 +133,20 @@ Every milestone (M1–M12) was inspected, debugged, fixed and verified in this s
 - `docs/RUNNING_ON_DEBIAN.md`: full 13-section Debian guide.
 - `README.md`, `plan.md`, `REMAINING_WORK_PLAN.md` kept in sync (test counts, milestone status, technical debt, future roadmap).
 
+### Post-MVP — structured diffs and frontend tests
+
+- Added `backend/app/agent/operations/diff.py`: typed unified-diff lines with old/new line numbers, added/removed counts and a 500-line truncation guard.
+- Kea, ISC and BIND9 preview responses now return `diff` alongside the existing full `preview`; staged operation metadata persists the diff so `/operations/{id}` can show it later.
+- New `DiffBlock` UI component renders added/removed/context lines with colour coding; DHCP, DNS and Operations pages offer a "Show full candidate" toggle.
+- Added Vitest + Testing Library (`frontend/vitest.config.ts`, `src/test/setup.ts`, `api.test.ts`, `Ui.test.tsx`) covering CSRF header handling and inert rendering of HTML in API data; exposed as `make test-frontend`.
+- Upgraded frontend tooling to Vite 6.4.6 / Vitest 4.1.12 to clear critical dev-dependency advisories; `npm ci` stays reproducible.
+
+### Post-MVP — Debian package validation on a VM
+
+- Built the staged package tree locally (`make deb`), copied it to the disposable VM and built/installed the `.deb` there with `dpkg-deb --build --root-owner-group`.
+- Installed on Debian 13 (`192.168.122.53`) via Ansible: package present, both services active, DB migrated to `0002_auth_audit`, agent socket `root:dasher` `0660`, `/health` OK.
+- Preview-only checks against real Kea 2.6.3 (v4/v6), ISC 4.4.3-P1 (v4/v6) and BIND9 9.20.30 passed with native validators; no live DHCP/DNS configuration was applied.
+
 ## Bugs found and fixed (highlights)
 
 - M2: Alembic created no tables; invalid `Depends()` signatures; circular adapter imports.
@@ -141,20 +158,25 @@ Every milestone (M1–M12) was inspected, debugged, fixed and verified in this s
 - M10: apply creating a new operation record instead of resuming staged one.
 - M11: DB engine cached path preventing test isolation; missing `frontend/dist` broke packaging staging in CI.
 - M12: `stage()` assumed a prior frontend build — fixed for fresh checkouts.
+- Post-MVP: Kea configs from Debian contain `//`/`/* */` comments, trailing commas and require subnet `id` — `kea_config.py` now normalises Kea-style JSON and assigns deterministic IDs.
+- Post-MVP: `kea-dhcp4 -t` needed a real file run as the `_kea` user, not `-c /dev/stdin` as root — validator rewritten with a temporary config in the Kea config directory.
+- Post-MVP: agent systemd unit failed with `226/NAMESPACE` when `/etc/bind` was absent, blocked the user switch via `NoNewPrivileges`, and blocked Kea interface detection via `RestrictAddressFamilies=AF_UNIX` — optional paths now use `-` prefixes, `NoNewPrivileges` removed, `AF_NETLINK` allowed.
+- Post-MVP: `postinst` called a non-existent `alembic` binary with the wrong DB path — now `python3 -m alembic` with `DASHER_DB_PATH=/var/lib/dasher-manager/Dasher.db`.
 
 ## Verification baseline (final)
 
 ```bash
-make test         # 94 tests pass (unit 68, integration 12, security 14; packaging included)
-make test-unit    # 68 pass even without frontend/dist
+make test         # 105 tests pass (unit 79, integration 12, security 14; packaging included)
+make test-unit    # 79 pass even without frontend/dist
+make test-frontend # 8 Vitest tests (CSRF headers, safe rendering)
 make lint         # ruff clean
 make build        # frontend type-check + Vite build
 make deb          # stages complete package tree (dpkg-deb builds .deb on Debian)
-make deb-verify   # 5 packaging tests
+make deb-verify   # 6 packaging tests
 make migrate      # Alembic upgrade/downgrade verified
 ```
 
-Additional E2E checks: real backend + agent over UDS (bootstrap → auth → DHCP preview/apply → DNS zones → operations); Vite proxy serving the UI and all new API endpoints; zone deletion with/without adoption token via HTTP.
+Additional E2E checks: real backend + agent over UDS (bootstrap → auth → DHCP preview/apply → DNS zones → operations); Vite proxy serving the UI and all new API endpoints; zone deletion with/without adoption token via HTTP. On the Debian 13 VM, preview-only checks ran against installed Kea/ISC/BIND9 with native validators; the `.deb` install and same-version reinstall were verified, and services stayed active.
 
 ## Run / deploy
 
@@ -171,7 +193,8 @@ See `docs/RUNNING_ON_DEBIAN.md` for the complete walkthrough.
 
 ## Known notes / remaining work
 
-- All milestones M1–M12 are implemented and committed; `git status` is clean.
-- Remaining: actual install/upgrade/remove/purge verification in disposable Debian 12/13 VMs for the `.deb`.
-- Non-blocking: Vite warns about a ~636 KB JS chunk (Recharts); `datetime.utcnow()` deprecation warnings.
+- All milestones M1–M12 and the post-MVP P1 items are implemented; current work is staged but not committed.
+- Remaining: `.deb` remove/purge lifecycle and a Debian 12 VM check (install/reinstall were verified on Debian 13).
+- Non-blocking: Vite warns about a ~651 KB JS chunk (Recharts); `datetime.utcnow()` deprecation warnings; Kea config rewrites drop comments (values are preserved), making the first structured diff large.
+- The VM sudo password was passed on the command line for Ansible; rotate it if the VM is anyone else's.
 - See `REMAINING_WORK_PLAN.md` for the post-MVP improvement backlog (diff previews, further adapter depth, observability, platform extensions).

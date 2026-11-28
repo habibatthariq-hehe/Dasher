@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { ConfigDiff, DiffLine } from '../types';
 
 export function Card({ title, children, subtitle }: { title: string; children: ReactNode; subtitle?: string }) {
   return (
@@ -52,5 +53,33 @@ export function PreviewBlock({ content }: { content: string }) {
         </div>
       ))}
     </pre>
+  );
+}
+
+const diffRowClass: Record<DiffLine['kind'], string> = {
+  header: 'text-slate-500',
+  hunk: 'text-sky-300',
+  meta: 'italic text-slate-500',
+  context: 'text-slate-300',
+  add: 'bg-emerald-950/50 text-emerald-300',
+  remove: 'bg-rose-950/50 text-rose-300',
+};
+
+export function DiffBlock({ diff }: { diff: ConfigDiff }) {
+  return (
+    <div>
+      <p className="mb-2 text-xs text-slate-500">
+        {diff.added} added · {diff.removed} removed{diff.truncated ? ' · diff truncated' : ''}
+      </p>
+      <pre className="max-h-72 overflow-auto rounded-lg bg-slate-950 p-3 text-xs leading-relaxed">
+        {diff.lines.map((line, index) => (
+          <div key={index} className={`flex gap-3 ${diffRowClass[line.kind]}`}>
+            <span className="w-10 shrink-0 select-none text-right text-slate-600">{line.old_line ?? line.new_line ?? ''}</span>
+            <span className="w-3 shrink-0 select-none">{line.kind === 'add' ? '+' : line.kind === 'remove' ? '-' : ' '}</span>
+            <span className="whitespace-pre-wrap">{line.text}</span>
+          </div>
+        ))}
+      </pre>
+    </div>
   );
 }

@@ -89,10 +89,11 @@ A typical safe change flow is: `POST /api/v1/dhcp/preview` → review the diff/c
 ## Quality checks
 
 ```bash
-make test              # all 94 tests (unit + integration + security + packaging)
+make test              # all 105 tests (unit + integration + security + packaging)
 make test-unit
 make test-integration
 make test-security
+make test-frontend     # Vitest: CSRF header and safe rendering
 make lint              # ruff
 make build             # frontend type-check + production build
 make deb               # build the Debian package (dist-deb/)

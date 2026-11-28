@@ -5,6 +5,7 @@ from pathlib import Path
 from ..core.config import AgentSettings
 from ..ipc.protocol import AgentRequest
 from . import isc_config, transaction
+from .diff import unified_diff
 
 COMMAND_ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
 EOL_WARNING = "ISC DHCP is end-of-life. Migrate to Kea DHCP. ISC is legacy compatibility only."
@@ -110,9 +111,12 @@ def _reload(settings: AgentSettings, family: int) -> str:
     return "reload requested"
 
 
-def _stage_candidate(settings: AgentSettings, candidate: str, family: int) -> str:
+def _stage_candidate(settings: AgentSettings, candidate: str, family: int, diff: dict | None = None) -> str:
     key = "isc6" if family == 6 and "isc6" in settings.config_paths else "isc"
-    staged = transaction.stage(settings, {"config": key, "content": candidate})
+    parameters: dict[str, object] = {"config": key, "content": candidate}
+    if diff is not None:
+        parameters["diff"] = diff
+    staged = transaction.stage(settings, parameters)
     return staged["candidate_id"]
 
 
@@ -133,8 +137,9 @@ def dispatch_isc(settings: AgentSettings, request: AgentRequest) -> dict:
     if operation == "dhcp.isc.validate":
         return _native_validate(str(parameters.get("content", "")), family)
     if operation == "dhcp.isc.subnet.preview":
+        original = _read(settings, family)
         candidate = isc_config.add_subnet(
-            _read(settings, family),
+            original,
             str(parameters["subnet"]),
             str(parameters["pool"]) if parameters.get("pool") else isc_config.calculate_subnet(str(parameters["subnet"]), family)["suggested_pool"],
             family,
@@ -143,8 +148,11 @@ def dispatch_isc(settings: AgentSettings, request: AgentRequest) -> dict:
         validation = _native_validate(candidate, family)
         if not validation["valid"]:
             raise ValueError(f"native validation failed: {validation['message']}")
-        return {"candidate_id": _stage_candidate(settings, candidate, family), "preview": candidate, "family": family, "validation": validation}
+        diff = unified_diff(original, candidate)
+        return {"candidate_id": _stage_candidate(settings, candidate, family, diff), "preview": candidate, "diff": diff, "family": family, "validation": validation}
     if operation == "dhcp.isc.subnet.delete":
-        candidate = isc_config.delete_subnet(_read(settings, family), str(parameters["subnet"]), family)
-        return {"candidate_id": _stage_candidate(settings, candidate, family), "family": family, "preview": candidate}
+        original = _read(settings, family)
+        candidate = isc_config.delete_subnet(original, str(parameters["subnet"]), family)
+        diff = unified_diff(original, candidate)
+        return {"candidate_id": _stage_candidate(settings, candidate, family, diff), "family": family, "preview": candidate, "diff": diff}
     raise ValueError("ISC operation is not implemented")

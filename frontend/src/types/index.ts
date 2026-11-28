@@ -135,6 +135,21 @@ export interface ResourceSummary {
   disk: DiskMetrics;
 }
 
+// --- Configuration diff ---
+export interface DiffLine {
+  kind: 'header' | 'hunk' | 'meta' | 'context' | 'add' | 'remove';
+  text: string;
+  old_line: number | null;
+  new_line: number | null;
+}
+
+export interface ConfigDiff {
+  lines: DiffLine[];
+  added: number;
+  removed: number;
+  truncated: boolean;
+}
+
 // --- DHCP ---
 export interface IpPool {
   pool: string;
@@ -160,6 +175,7 @@ export interface SubnetCalculation {
 export interface DhcpPreview {
   candidate_id: string;
   preview: string;
+  diff?: ConfigDiff;
   family: number;
   calculation: SubnetCalculation;
   validation: { valid: boolean; message: string };
@@ -203,6 +219,7 @@ export interface DnsPreview {
   candidate_id: string;
   zone: string;
   preview: string;
+  diff?: ConfigDiff;
   validation: { valid: boolean; message: string };
 }
 export interface DnsStatus {
@@ -220,6 +237,7 @@ export interface OperationRecord {
   operation_id: string;
   config: string;
   state: string;
+  diff?: ConfigDiff;
   history: Array<{ from: string; to: string; at: string; detail: string }>;
   created_at: string;
   backup_id?: string;

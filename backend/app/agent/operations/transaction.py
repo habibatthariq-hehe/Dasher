@@ -205,9 +205,13 @@ def stage(settings: AgentSettings, parameters: dict[str, object], operation_id: 
     record["candidate_checksum"] = hashlib.sha256(content.encode("utf-8")).hexdigest()
     metadata_check = _operations_dir(settings) / f"{candidate_id}.json"
     record["candidate_checksum"] = hashlib.sha256(content.encode("utf-8")).hexdigest()
+    diff = parameters.get("diff")
+    if isinstance(diff, dict):
+        record["diff"] = diff
     metadata_check.write_text(json.dumps({
         "candidate_checksum": record["candidate_checksum"],
         "operation_id": record["operation_id"],
+        "diff": diff,
     }), encoding="utf-8")
     _transition(settings, record, OperationState.PREVIEW_READY)
     return {
@@ -279,6 +283,8 @@ def apply(
             staged_meta = json.loads(metadata_check.read_text(encoding="utf-8"))
             if staged_meta.get("candidate_checksum") not in (None, candidate_checksum):
                 raise ValueError("candidate was modified after staging")
+            if staged_meta.get("diff") is not None:
+                record["diff"] = staged_meta["diff"]
 
         stat = target.stat()
         backup_id = uuid.uuid4().hex

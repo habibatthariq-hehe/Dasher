@@ -15,7 +15,7 @@ case "$1" in
     install -d -o dasher -g dasher -m 0750 /run/dasher-manager
 
     if [ -f "$source_dir/backend/alembic.ini" ]; then
-      su -s /bin/sh dasher -c "cd $source_dir/backend && alembic upgrade head" || \
+      su -s /bin/sh dasher -c "cd $source_dir/backend && DASHER_DB_PATH=$data_dir/Dasher.db python3 -m alembic upgrade head" || \
         echo "dasher-manager: migration failed; inspect logs" >&2
     fi
 

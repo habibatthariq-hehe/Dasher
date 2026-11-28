@@ -1,11 +1,15 @@
+import os
+import pwd
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 from ..core.config import AgentSettings
 from ..ipc.operations.adapters.dhcp.kea import KeaDHCPServiceAdapter
 from ..ipc.protocol import AgentRequest
 from . import transaction
+from .diff import unified_diff
 from .kea_config import calculate_subnet, list_leases, list_subnets, mutate_config
 
 ADAPTER = KeaDHCPServiceAdapter()
@@ -18,14 +22,36 @@ def _kea_config(settings: AgentSettings, family: int = 4) -> str:
     return path.read_text(encoding="utf-8")
 
 
+def _kea_user() -> str | None:
+    for name in ("_kea", "kea-dhcp", "kea"):
+        try:
+            pwd.getpwnam(name)
+            return name
+        except KeyError:
+            continue
+    return None
+
+
 def _native_validate(content: str, settings: AgentSettings, family: int = 4) -> dict:
     executable = shutil.which("kea-dhcp4" if family == 4 else "kea-dhcp6")
     if executable is None:
         return {"available": False, "valid": True, "message": "native validator not installed; skipped"}
+    config_key = "kea6" if family == 6 and "kea6" in settings.config_paths else "kea"
+    directory = Path(settings.config_paths[config_key]).parent
+    if not directory.is_dir():
+        directory = Path(tempfile.gettempdir())
+    with tempfile.NamedTemporaryFile("w", suffix=".conf", dir=directory, delete=False, encoding="utf-8") as handle:
+        handle.write(content)
+        candidate_path = handle.name
+    os.chmod(candidate_path, 0o644)
+    command = [executable, "-t", candidate_path]
+    user = _kea_user()
+    runuser = shutil.which("runuser")
+    if user and runuser and os.geteuid() == 0:
+        command = [runuser, "-u", user, "--", *command]
     try:
         result = subprocess.run(
-            [executable, "-t", "-c", "/dev/stdin"],
-            input=content,
+            command,
             capture_output=True,
             text=True,
             timeout=10,
@@ -34,6 +60,11 @@ def _native_validate(content: str, settings: AgentSettings, family: int = 4) -> 
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return {"available": True, "valid": False, "message": str(exc)}
+    finally:
+        try:
+            os.unlink(candidate_path)
+        except OSError:
+            pass
     return {
         "available": True,
         "valid": result.returncode == 0,
@@ -82,7 +113,7 @@ def _list_subnets(settings: AgentSettings, parameters: dict) -> dict:
     return {"subnets": list_subnets(content, family), "family": family}
 
 
-def _build_candidate(settings: AgentSettings, parameters: dict, action: str) -> tuple[int, str, dict]:
+def _build_candidate(settings: AgentSettings, parameters: dict, action: str) -> tuple[int, str, str, dict]:
     family = _family(parameters)
     content = _kea_config(settings, family)
     subnet = parameters.get("subnet")
@@ -104,15 +135,17 @@ def _build_candidate(settings: AgentSettings, parameters: dict, action: str) -> 
     validation = _native_validate(candidate, settings, family)
     if not validation["valid"]:
         raise ValueError(f"native validation failed: {validation['message']}")
-    return family, candidate, calculation
+    return family, content, candidate, calculation
 
 
 def _preview(settings: AgentSettings, parameters: dict) -> dict:
-    family, candidate, calculation = _build_candidate(settings, parameters, "create")
-    staged = transaction.stage(settings, {"config": "kea6" if family == 6 else "kea", "content": candidate})
+    family, original, candidate, calculation = _build_candidate(settings, parameters, "create")
+    diff = unified_diff(original, candidate)
+    staged = transaction.stage(settings, {"config": "kea6" if family == 6 else "kea", "content": candidate, "diff": diff})
     return {
         "candidate_id": staged["candidate_id"],
         "preview": candidate,
+        "diff": diff,
         "family": family,
         "calculation": calculation,
         "validation": _native_validate(candidate, settings, family),

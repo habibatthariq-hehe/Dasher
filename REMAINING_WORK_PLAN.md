@@ -24,7 +24,7 @@ Milestones M1–M12 are complete and verified:
 
 Additional work: UI-to-API wiring (DHCP/DNS/Operations pages) and an adoption-token deletion workflow.
 
-**Verification baseline:** `make test` (94 passing), `make lint` (clean), `make build` (frontend builds), `make deb` (package tree staging), Alembic upgrade/downgrade verified.
+**Verification baseline:** `make test` (105 passing), `make test-frontend` (8 Vitest tests), `make lint` (clean), `make build` (frontend builds), `make deb` (package tree staging), `make deb-verify` (6 packaging tests), Alembic upgrade/downgrade verified. The `.deb` was also installed on a Debian 13 VM and preview-tested against real Kea, ISC and BIND9 services.
 
 ## 2. Guiding principles (unchanged)
 
@@ -47,15 +47,17 @@ Additional work: UI-to-API wiring (DHCP/DNS/Operations pages) and an adoption-to
 
 **Acceptance:** clean install, upgrade, remove and purge work on both supported Debian releases without modifying existing DHCP/DNS configuration.
 
+**Status:** install and same-version reinstall verified on Debian 13 with Kea/ISC/BIND9 installed; preview operations validated with native parsers. Remove/purge and Debian 12 remain to be verified.
+
 ## 4. Further improvements (post-MVP backlog)
 
 These are enhancements beyond the current MVP commitment, ordered by suggested priority.
 
 ### P1 — Complete the operator workflow
-- **Real diff preview.** Return a structured unified diff from preview endpoints so the UI can highlight exact changes instead of the whole candidate (DHCP/DNS/Operations pages are already implemented and wired to the API).
+- **Real diff preview — implemented.** DHCP and BIND9 preview endpoints return a structured `diff` (typed lines, line numbers, added/removed counts, truncation flag) next to the full `preview`. The DHCP, DNS and Operations pages render it with `DiffBlock`, with a toggle back to the full candidate. Staged operation records retain the diff for later inspection.
 
 ### P1 — Security hardening
-- **XSS/CSRF frontend tests.** Add a frontend test runner (Vitest + Testing Library) to verify CSRF header handling and safe rendering of API data.
+- **XSS/CSRF frontend tests — implemented.** Vitest + Testing Library (`make test-frontend`) verify that mutating requests send the `X-CSRF-Token` header from the cookie, that read-only requests do not, and that API data containing HTML is rendered as inert text.
 - **HttpOnly-cookie-only mode.** Remove the opt-in Bearer token path once the UI is fully cookie-based; keep bearer only for automation with explicit scoping.
 - **Secret storage audit.** Ensure settings can never persist plaintext secrets; add schema-level guards and tests.
 

@@ -1,9 +1,9 @@
-.PHONY: help install install-backend install-frontend migrate run-backend run-agent run-frontend test test-unit test-integration test-security lint build deb deb-verify install-deb clean
+.PHONY: help install install-backend install-frontend migrate run-backend run-agent run-frontend test test-unit test-integration test-security test-frontend lint build deb deb-verify install-deb clean
 
 PYTHON ?= python
 
 help:
-	@echo "Targets: install migrate run-backend run-agent run-frontend test test-unit test-integration test-security lint build deb deb-verify clean"
+	@echo "Targets: install migrate run-backend run-agent run-frontend test test-unit test-integration test-security test-frontend lint build deb deb-verify clean"
 
 install: install-backend install-frontend
 
@@ -36,6 +36,9 @@ test-integration:
 
 test-security:
 	$(PYTHON) -m unittest discover -s tests/security -t . -v
+
+test-frontend:
+	cd frontend && npm test
 
 lint:
 	$(PYTHON) -m ruff check backend tests

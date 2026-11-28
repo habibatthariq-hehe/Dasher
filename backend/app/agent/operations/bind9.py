@@ -7,6 +7,7 @@ from pathlib import Path
 from ..core.config import AgentSettings
 from ..ipc.protocol import AgentRequest
 from . import bind9_zone
+from .diff import unified_diff
 
 COMMAND_ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
 ZONE_RE = re.compile(r'zone\s+"([^"]+)"\s*\{', re.IGNORECASE)
@@ -182,7 +183,7 @@ def dispatch_bind9(settings: AgentSettings, request: AgentRequest) -> dict:
         if not validation["valid"]:
             raise ValueError(f"zone validation failed: {validation['message']}")
         staged = _stage_zone(settings, candidate)
-        return {"candidate_id": staged, "zone": zone, "preview": candidate, "validation": validation}
+        return {"candidate_id": staged, "zone": zone, "preview": candidate, "diff": unified_diff(content, candidate), "validation": validation}
     if operation == "dns.bind9.zone.apply":
         zone = str(parameters["zone"])
         candidate_id = str(parameters["candidate_id"])
@@ -216,7 +217,8 @@ def dispatch_bind9(settings: AgentSettings, request: AgentRequest) -> dict:
         zone_file = _zone_path(settings, zone)
         if not zone_file.is_file():
             raise ValueError("zone not found")
-        validation = _checkzone(settings, zone, zone_file.read_text(encoding="utf-8"))
+        zone_content = zone_file.read_text(encoding="utf-8")
+        validation = _checkzone(settings, zone, zone_content)
         if not validation["valid"]:
             raise ValueError(f"zone validation failed: {validation['message']}")
         backup_dir = Path(settings.backup_dir)
@@ -239,5 +241,5 @@ def dispatch_bind9(settings: AgentSettings, request: AgentRequest) -> dict:
             temp = conf.with_suffix(".conf.tmp")
             temp.write_text(updated_conf, encoding="utf-8")
             temp.replace(conf)
-        return {"deleted": True, "zone": zone, "backup_id": backup_id, "named_conf_updated": bool(removed), "validation": validation}
+        return {"deleted": True, "zone": zone, "backup_id": backup_id, "named_conf_updated": bool(removed), "diff": unified_diff(zone_content, ""), "validation": validation}
     raise ValueError("BIND9 operation is not implemented")

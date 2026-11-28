@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Banner, Card, StateBadge } from '../components/Ui';
+import { Banner, Card, DiffBlock, StateBadge } from '../components/Ui';
 import { ErrorState, Loading } from '../components/Status';
 import { api } from '../services/api';
 import type { OperationRecord } from '../types';
@@ -75,6 +75,12 @@ export default function OperationsPage() {
                 <StateBadge state={detail.data.state} />
                 <span className="text-slate-400">{detail.data.config}</span>
               </div>
+              {detail.data.diff && detail.data.diff.lines.length > 0 && (
+                <div>
+                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Configuration diff</h3>
+                  <DiffBlock diff={detail.data.diff} />
+                </div>
+              )}
               <ol className="space-y-2 border-l border-slate-700 pl-4">
                 {detail.data.history.map((item, index) => (
                   <li key={index} className="relative text-xs">

@@ -213,7 +213,7 @@ Both must support predictable startup, shutdown, failure reporting.
 | M11 | Integration and security tests (94 tests) | Done |
 | M12 | Debian packaging | Done |
 
-**Progress note:** M1–M12 are implemented and verified. `make test` runs 94 tests, `make lint` is clean, `make build` and `make deb` succeed. See [progress.md](progress.md) for the full change log and [REMAINING_WORK_PLAN.md](REMAINING_WORK_PLAN.md) for the M12 scope and post-MVP improvement backlog.
+**Progress note:** M1–M12 are implemented and verified. `make test` runs 105 tests (plus 8 Vitest frontend tests via `make test-frontend`), `make lint` is clean, `make build` and `make deb` succeed. See [progress.md](progress.md) for the full change log and [REMAINING_WORK_PLAN.md](REMAINING_WORK_PLAN.md) for the M12 scope and post-MVP improvement backlog.
 
 ## 17. Architectural Constraints (repeated)
 1. No direct root execution from FastAPI.
@@ -247,7 +247,7 @@ These do not prevent release but should be addressed when convenient. None break
 | Vite bundle ~633 KB (Recharts) | Slow initial load on modest servers | Code-split pages with `React.lazy` / dynamic imports; configure `manualChunks` for Recharts |
 | Recharts 2.x deprecated upstream | No upstream bugfixes | Evaluate Recharts 3 migration or a lighter chart library |
 | `datetime.utcnow()` deprecation warnings | Python 3.12+ warnings, future removal | Switch to timezone-aware `datetime.now(timezone.utc)` consistently in models, security, transaction metadata |
-| No frontend test runner | XSS/CSRF regressions in UI undetected | Add Vitest + Testing Library; cover CSRF header and safe rendering |
+| ~~No frontend test runner~~ | ~~XSS/CSRF regressions in UI undetected~~ | Implemented: Vitest + Testing Library cover CSRF headers and safe rendering (`make test-frontend`) |
 | Bearer-token opt-in still present | Token could leak via XSS if misused | Move to HttpOnly-cookie-only mode once all clients use cookies |
 | `ResourceWarning: unclosed database` in tests | Test noise, possible connection leak | Ensure all test DB sessions are explicitly closed in `tearDown` |
 | Pytest declared but unused (`requirements-dev.txt`, `pyproject.toml`) | Confusing tooling | Either migrate tests to pytest or remove the unused config/dependency |
@@ -263,7 +263,7 @@ Updated after M1–M12, UI-to-API wiring, and the DNS deletion workflow. Details
 2. **Technical debt cleanup** — work through the §19 table, starting with bundle splitting and timezone-aware datetimes.
 
 ### Phase B — Improve the operator experience
-3. **Structured diff previews** — return unified diffs from preview endpoints so the UI highlights exact changes rather than showing the whole candidate.
+3. **Structured diff previews — implemented** — preview endpoints return unified diffs; DHCP, DNS and Operations highlight exact changes with a full-candidate toggle.
 4. **Adoption workflow for destructive DNS operations** — implemented zone/record deletion behind an explicit adoption-token confirmation workflow.
 5. **Health verification after apply** — probe service state / resolve a test record after configuration changes instead of only reloading.
 6. **Pagination and filtering** for leases, audit logs, and operations on large datasets.
@@ -275,7 +275,7 @@ Updated after M1–M12, UI-to-API wiring, and the DNS deletion workflow. Details
 10. **Multi-file transactions** — ordered plans spanning several files (e.g. zone file + `named.conf`) with recovery; explicit dry-run flag; crash-recovery scan on agent startup.
 
 ### Phase D — Security & observability
-11. **Frontend security tests** (Vitest) for XSS/CSRF handling.
+11. **Frontend security tests — implemented** (Vitest + Testing Library) for XSS/CSRF handling.
 12. **HttpOnly-cookie-only auth mode** with scoped API tokens for automation.
 13. **Structured audit events** to journald/syslog with rotation.
 14. **Optional Prometheus metrics endpoint** for the monitoring data already collected.

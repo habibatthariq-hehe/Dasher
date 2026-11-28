@@ -59,7 +59,7 @@ This runs `alembic upgrade head` and creates `Dasher.db` in the repo root (table
 ## 4. Verify the installation
 
 ```bash
-make test           # 89 tests: unit + integration + security
+make test           # 105 tests: unit + integration + security + packaging
 make lint           # ruff check backend tests
 make build          # frontend type-check + production build
 ```

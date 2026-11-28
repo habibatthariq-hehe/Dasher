@@ -9,6 +9,7 @@ from pathlib import Path
 import backend.app.services.agent_client as agent_client
 from backend.app.agent.core.config import agent_settings
 from backend.app.agent.ipc.server import AgentServer
+from backend.app.agent.operations import kea_config
 from backend.app.agent.operations.kea_config import calculate_subnet, mutate_config
 
 
@@ -27,6 +28,23 @@ class KeaFixesTest(unittest.TestCase):
         self.assertEqual(entry["comment"], "keep")
         self.assertEqual(entry["client-classes"], ["a"])
         self.assertEqual(entry["previous-subnet"], "10.0.0.0/24")
+
+    def test_parse_json_with_kea_comments(self):
+        content = (
+            '// Debian Kea config uses comments\n'
+            '{ "Dhcp4": { "subnet4": [], /* block comment */ }, "url": "http://example//x", }\n'
+        )
+        config = kea_config.parse_json(content)
+        self.assertEqual(config["Dhcp4"]["subnet4"], [])
+        self.assertEqual(config["url"], "http://example//x")
+
+    def test_mutate_config_with_comments(self):
+        content = '// header\n{ "Dhcp4": { "subnet4": [], "client-classes": ["keep"] } }\n'
+        candidate = mutate_config(content, "create", subnet="10.70.0.0/24", pool="10.70.0.10-10.70.0.20")
+        parsed = json.loads(candidate)
+        self.assertEqual(parsed["Dhcp4"]["client-classes"], ["keep"])
+        self.assertEqual(parsed["Dhcp4"]["subnet4"][0]["subnet"], "10.70.0.0/24")
+        self.assertGreater(parsed["Dhcp4"]["subnet4"][0]["id"], 0)
 
     def test_v6_router_and_dns_options_distinct(self):
         original = json.dumps({"Dhcp6": {"subnet6": []}})

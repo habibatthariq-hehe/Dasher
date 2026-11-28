@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Banner, Card, Field, PreviewBlock, inputClass } from '../components/Ui';
+import { Banner, Card, DiffBlock, Field, PreviewBlock, inputClass } from '../components/Ui';
 import { ErrorState, Loading } from '../components/Status';
 import { api } from '../services/api';
 import type { DnsPreview, DnsRecord } from '../types';
@@ -13,6 +13,7 @@ export default function DnsPage() {
   const [value, setValue] = useState('');
   const [network, setNetwork] = useState('10.20.0.0/24');
   const [preview, setPreview] = useState<DnsPreview | null>(null);
+  const [showFull, setShowFull] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<{ type: 'zone'; zone: string } | { type: 'record'; zone: string; record: DnsRecord } | null>(null);
   const [deleteToken, setDeleteToken] = useState('');
 
@@ -33,13 +34,17 @@ export default function DnsPage() {
 
   const previewMutation = useMutation({
     mutationFn: () => api.dnsPreviewRecord(zone, { name, record_type: recordType, value, action: 'add' }),
-    onSuccess: setPreview,
+    onSuccess: (result) => {
+      setPreview(result);
+      setShowFull(false);
+    },
   });
 
   const applyMutation = useMutation({
     mutationFn: () => api.dnsApply(zone, preview!.candidate_id),
     onSuccess: () => {
       setPreview(null);
+      setShowFull(false);
       setValue('');
       queryClient.invalidateQueries({ queryKey: ['dns-zone', zone] });
       queryClient.invalidateQueries({ queryKey: ['operations'] });
@@ -96,7 +101,7 @@ export default function DnsPage() {
               <li key={item.name} className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => { setZone(item.name); setPreview(null); }}
+                  onClick={() => { setZone(item.name); setPreview(null); setShowFull(false); }}
                   className={`flex-1 rounded-md px-3 py-2 text-left ${activeZone === item.name ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:bg-slate-800'}`}
                 >
                   {item.name}{!item.declared_in_named_conf && <span className="ml-2 text-xs opacity-70">(file only)</span>}
@@ -196,8 +201,8 @@ export default function DnsPage() {
         <Card title="Zone preview" subtitle="Serial is incremented automatically on apply">
           <div className="space-y-4">
             {!preview.validation.valid && <Banner tone="error">{preview.validation.message}</Banner>}
-            <PreviewBlock content={preview.preview} />
-            <div className="flex gap-3">
+            {preview.diff && !showFull ? <DiffBlock diff={preview.diff} /> : <PreviewBlock content={preview.preview} />}
+            <div className="flex flex-wrap gap-3">
               <button
                 type="button"
                 disabled={applyMutation.isPending || !preview.validation.valid}
@@ -207,6 +212,11 @@ export default function DnsPage() {
                 {applyMutation.isPending ? 'Applying…' : 'Apply zone'}
               </button>
               <button type="button" onClick={() => setPreview(null)} className="rounded-md border border-slate-700 px-4 py-2 text-sm text-slate-300">Cancel</button>
+              {preview.diff && (
+                <button type="button" onClick={() => setShowFull((value) => !value)} className="rounded-md px-4 py-2 text-sm text-indigo-300 hover:text-indigo-200">
+                  {showFull ? 'Show changes only' : 'Show full candidate'}
+                </button>
+              )}
             </div>
             {applyMutation.error instanceof Error && <Banner tone="error">{applyMutation.error.message}</Banner>}
             {applyMutation.isSuccess && <Banner tone="success">Zone applied successfully.</Banner>}

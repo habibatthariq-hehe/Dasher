@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Banner, Card, Field, PreviewBlock, inputClass } from '../components/Ui';
+import { Banner, Card, DiffBlock, Field, PreviewBlock, inputClass } from '../components/Ui';
 import { ErrorState, Loading } from '../components/Status';
 import { api } from '../services/api';
 import type { DhcpPreview, SubnetCalculation } from '../types';
@@ -14,6 +14,7 @@ export default function DhcpPage() {
   const [pool, setPool] = useState('');
   const [routers, setRouters] = useState('');
   const [preview, setPreview] = useState<DhcpPreview | null>(null);
+  const [showFull, setShowFull] = useState(false);
 
   const status = useQuery({ queryKey: ['dhcp-status'], queryFn: api.dhcpStatus });
   const subnets = useQuery({ queryKey: ['dhcp-subnets', family], queryFn: () => api.dhcpSubnets(family) });
@@ -37,7 +38,10 @@ export default function DhcpPage() {
         pool: pool.trim() || undefined,
         routers: routers.trim() ? routers.split(',').map((value) => value.trim()) : undefined,
       }),
-    onSuccess: (result) => setPreview(result),
+    onSuccess: (result) => {
+      setPreview(result);
+      setShowFull(false);
+    },
   });
 
   const applyMutation = useMutation({
@@ -55,6 +59,7 @@ export default function DhcpPage() {
     setFamily(next);
     setSubnet(next === 4 ? '192.168.50.0/24' : '2001:db8:50::/64');
     setPreview(null);
+    setShowFull(false);
   };
 
   if (status.isPending || subnets.isPending) return <Loading label="Loading DHCP information…" />;
@@ -164,8 +169,8 @@ export default function DhcpPage() {
         <Card title="Configuration preview" subtitle="Review the generated candidate before applying">
           <div className="space-y-4">
             {!preview.validation.valid && <Banner tone="error">{preview.validation.message}</Banner>}
-            <PreviewBlock content={preview.preview} />
-            <div className="flex gap-3">
+            {preview.diff && !showFull ? <DiffBlock diff={preview.diff} /> : <PreviewBlock content={preview.preview} />}
+            <div className="flex flex-wrap gap-3">
               <button
                 type="button"
                 onClick={() => applyMutation.mutate()}
@@ -177,6 +182,11 @@ export default function DhcpPage() {
               <button type="button" onClick={() => setPreview(null)} className="rounded-md border border-slate-700 px-4 py-2 text-sm text-slate-300">
                 Cancel
               </button>
+              {preview.diff && (
+                <button type="button" onClick={() => setShowFull((value) => !value)} className="rounded-md px-4 py-2 text-sm text-indigo-300 hover:text-indigo-200">
+                  {showFull ? 'Show changes only' : 'Show full candidate'}
+                </button>
+              )}
             </div>
             {applyMutation.error instanceof Error && <Banner tone="error">{applyMutation.error.message}</Banner>}
             {applyMutation.isSuccess && <Banner tone="success">Configuration applied and recorded in operations.</Banner>}
