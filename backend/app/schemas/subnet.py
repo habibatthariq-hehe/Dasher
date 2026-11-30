@@ -10,6 +10,7 @@ class SubnetCreate(BaseModel):
     routers: Optional[list[str]] = None
     dns_servers: Optional[list[str]] = None
     domain_name: Optional[str] = None
+    prefix_delegation: Optional[dict[str, str]] = None
 
 
 class SubnetUpdate(BaseModel):
@@ -20,6 +21,7 @@ class SubnetUpdate(BaseModel):
     routers: Optional[list[str]] = None
     dns_servers: Optional[list[str]] = None
     domain_name: Optional[str] = None
+    prefix_delegation: Optional[dict[str, str]] = None
 
 
 class SubnetApply(BaseModel):
@@ -27,6 +29,8 @@ class SubnetApply(BaseModel):
     family: int = 4
     pool: Optional[str] = None
     candidate_id: Optional[str] = None
+    prefix_delegation: Optional[dict[str, str]] = None
+    dry_run: bool = False
 
 
 class SubnetCandidate(BaseModel):

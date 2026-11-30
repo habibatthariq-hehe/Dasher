@@ -239,6 +239,48 @@ def _fsync_directory(path: Path) -> None:
         pass
 
 
+def recover_pending(settings: AgentSettings) -> list[str]:
+    recovered = []
+    for path in sorted(_operations_dir(settings).glob("*.json")):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if record.get("state") in (OperationState.APPLYING.value, OperationState.VERIFYING.value):
+            _transition(settings, record, OperationState.RECOVERY_REQUIRED, "agent restarted during transaction")
+            recovered.append(str(record.get("operation_id")))
+    return recovered
+
+
+def apply_plan(settings: AgentSettings, steps: list[dict[str, Any]]) -> dict[str, object]:
+    if not steps:
+        raise ValueError("transaction plan is empty")
+    operation_id = uuid.uuid4().hex
+    applied: list[dict[str, Any]] = []
+    record = _operation_record(operation_id, "multi-file")
+    try:
+        for step in steps:
+            config_key = str(step.get("config"))
+            result = apply(
+                settings,
+                {"config": config_key, "candidate_id": str(step.get("candidate_id"))},
+            )
+            applied.append({"config": config_key, "backup_id": result["backup_id"]})
+        _transition(settings, record, OperationState.SUCCEEDED)
+    except Exception as exc:
+        _transition(settings, record, OperationState.ROLLING_BACK, str(exc))
+        for step in reversed(applied):
+            rollback(settings, {"config": step["config"], "backup_id": step["backup_id"]})
+        _transition(settings, record, OperationState.ROLLED_BACK)
+        raise
+    return {
+        "applied": True,
+        "operation_id": operation_id,
+        "steps": applied,
+        "state": OperationState.SUCCEEDED.value,
+    }
+
+
 def _atomic_write(target: Path, content: str, mode: int, uid: int, gid: int) -> None:
     descriptor, temporary = tempfile.mkstemp(prefix=".dasher-", dir=str(target.parent))
     try:
@@ -285,6 +327,18 @@ def apply(
                 raise ValueError("candidate was modified after staging")
             if staged_meta.get("diff") is not None:
                 record["diff"] = staged_meta["diff"]
+
+        if parameters.get("dry_run"):
+            _transition(settings, record, OperationState.PREVIEW_READY, "dry run; no files changed")
+            return {
+                "applied": False,
+                "dry_run": True,
+                "config": config_key,
+                "candidate_id": candidate_id,
+                "operation_id": record["operation_id"],
+                "valid": True,
+                "state": OperationState.PREVIEW_READY.value,
+            }
 
         stat = target.stat()
         backup_id = uuid.uuid4().hex

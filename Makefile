@@ -1,6 +1,6 @@
 .PHONY: help install install-backend install-frontend migrate run-backend run-agent run-frontend test test-unit test-integration test-security test-frontend lint build deb deb-verify install-deb clean
 
-PYTHON ?= python
+PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python)
 
 help:
 	@echo "Targets: install migrate run-backend run-agent run-frontend test test-unit test-integration test-security test-frontend lint build deb deb-verify clean"

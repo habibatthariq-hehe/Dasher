@@ -2,11 +2,12 @@ import secrets
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 
 from .api.v1.router import router as v1_router
 from .core.config import settings
 from .core.database import init_database
+from .services import monitoring
 
 MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
@@ -41,6 +42,30 @@ async def security_middleware(request, call_next):
 @app.get("/health")
 async def health():
     return {"status": "ok"}
+
+
+@app.get("/metrics")
+async def metrics():
+    cpu = await monitoring.get_cpu()
+    memory = monitoring.get_memory()
+    disk = monitoring.get_disk()
+    values = {
+        "dasher_cpu_percent": cpu["cpu_percent"],
+        "dasher_load_1m": cpu["load_average"]["1m"],
+        "dasher_load_5m": cpu["load_average"]["5m"],
+        "dasher_load_15m": cpu["load_average"]["15m"],
+        "dasher_memory_total_bytes": memory["total_bytes"],
+        "dasher_memory_used_bytes": memory["used_bytes"],
+        "dasher_memory_available_bytes": memory["available_bytes"],
+        "dasher_swap_total_bytes": memory["swap_total_bytes"],
+        "dasher_disk_total_bytes": disk["total_bytes"],
+        "dasher_disk_used_bytes": disk["used_bytes"],
+        "dasher_disk_free_bytes": disk["free_bytes"],
+        "dasher_disk_used_percent": disk["used_percent"],
+    }
+    lines = ["# HELP dasher metrics exposed by Dasher Manager", "# TYPE dasher_cpu_percent gauge"]
+    lines.extend(f"{name} {value}" for name, value in values.items())
+    return PlainTextResponse("\n".join(lines) + "\n", media_type="text/plain; version=0.0.4")
 
 
 if __name__ == "__main__":

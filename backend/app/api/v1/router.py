@@ -1,12 +1,15 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.orm import Session as ORMSession
 
 from ...core.database import get_db
-from ...models import AuditLog, SettingsRecord, User
+from ...models import ApiToken, AuditLog, SettingsRecord, User
 from ...models import Session as SessionModel
 from ...schemas import (
+    ApiTokenCreate,
+    ApiTokenCreated,
+    ApiTokenOut,
     Candidate,
     PasswordChange,
     RecordCreate,
@@ -31,7 +34,9 @@ from ...security import (
     get_current_user,
     get_request_token,
     hash_password,
+    issue_api_token,
     issue_session,
+    list_api_tokens,
     list_sessions,
     login_limiter,
     normalize_username,
@@ -39,6 +44,7 @@ from ...security import (
     record_audit,
     require_roles,
     revoke_all_sessions,
+    revoke_api_token,
     revoke_session,
     set_auth_cookies,
     verify_password,
@@ -68,12 +74,8 @@ def _rate_limit(request: Request, label: str, username: str) -> None:
         )
 
 
-def _token_out(token: str, user: User, issue_token: bool) -> dict:
-    return {
-        "access_token": token if issue_token else "",
-        "token_type": "bearer" if issue_token else "cookie",
-        "user": _user_out(user),
-    }
+def _token_out(user: User) -> dict:
+    return {"access_token": "", "token_type": "cookie", "user": _user_out(user)}
 
 
 @router.get("/auth/status")
@@ -86,7 +88,6 @@ async def bootstrap(
     payload: UserLogin,
     request: Request,
     response: Response,
-    issue_token: bool = False,
     db: ORMSession = Depends(get_db),
 ):
     _rate_limit(request, "bootstrap", payload.username)
@@ -97,7 +98,7 @@ async def bootstrap(
     login_limiter.reset(f"bootstrap:{_client_ip(request)}:{payload.username}")
     record_audit(db, "auth.bootstrap", payload.username, "success", request, admin.id)
     set_auth_cookies(response, token)
-    return _token_out(token, admin, issue_token)
+    return _token_out(admin)
 
 
 @router.post("/auth/login", response_model=TokenOut)
@@ -105,7 +106,6 @@ async def login(
     payload: UserLogin,
     request: Request,
     response: Response,
-    issue_token: bool = False,
     db: ORMSession = Depends(get_db),
 ):
     username = normalize_username(payload.username)
@@ -133,7 +133,7 @@ async def login(
     login_limiter.reset(key)
     record_audit(db, "auth.login", username, "success", request, user.id)
     set_auth_cookies(response, token)
-    return _token_out(token, user, issue_token)
+    return _token_out(user)
 
 
 @router.post("/auth/logout")
@@ -219,6 +219,57 @@ async def sessions(
         }
         for session in list_sessions(db, user.id)
     ]
+
+
+def _api_token_out(record: ApiToken, token: str | None = None) -> dict:
+    result = {
+        "id": str(record.id),
+        "name": record.name,
+        "scopes": record.scopes,
+        "expires_at": record.expires_at.isoformat(),
+        "created_at": record.created_at.isoformat() if record.created_at else None,
+        "revoked": record.revoked,
+    }
+    if token is not None:
+        result["token"] = token
+    return result
+
+
+@router.post("/auth/tokens", response_model=ApiTokenCreated, status_code=status.HTTP_201_CREATED)
+async def create_api_token(
+    payload: ApiTokenCreate,
+    request: Request,
+    db: ORMSession = Depends(get_db),
+    admin: User = Depends(require_roles("Administrator")),
+):
+    token, record = issue_api_token(db, admin.id, payload.name, payload.scopes, payload.days)
+    record_audit(db, "auth.token.create", payload.name, ",".join(payload.scopes), request, admin.id)
+    return _api_token_out(record, token)
+
+
+@router.get("/auth/tokens", response_model=list[ApiTokenOut])
+async def get_api_tokens(
+    db: ORMSession = Depends(get_db),
+    admin: User = Depends(require_roles("Administrator")),
+):
+    return [_api_token_out(record) for record in list_api_tokens(db, admin.id)]
+
+
+@router.delete("/auth/tokens/{identifier}")
+async def revoke_api_token_endpoint(
+    identifier: str,
+    request: Request,
+    db: ORMSession = Depends(get_db),
+    admin: User = Depends(require_roles("Administrator")),
+):
+    try:
+        token_id = uuid.UUID(identifier)
+    except (ValueError, AttributeError):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="API token not found")
+    if not revoke_api_token(db, admin.id, token_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="API token not found")
+    record_audit(db, "auth.token.revoke", identifier, "success", request, admin.id)
+    return {"id": identifier, "revoked": True}
 
 
 @router.delete("/auth/sessions/{session_id}")
@@ -397,6 +448,7 @@ async def update_subnet(
         "routers": data.routers,
         "dns_servers": data.dns_servers,
         "domain_name": data.domain_name,
+        "prefix_delegation": data.prefix_delegation,
     }
     parameters = {key: value for key, value in parameters.items() if value is not None}
     result = _agent_call("dhcp.kea.subnet.update", parameters, user, request, db, "dhcp.subnet.update")
@@ -431,6 +483,8 @@ async def calculate_subnet(subnet: str, user: User = Depends(get_current_user)):
 async def get_leases(
     lease_file: str | None = None,
     family: int = 4,
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     user: User = Depends(get_current_user),
 ):
     if family not in (4, 6):
@@ -439,9 +493,17 @@ async def get_leases(
     if lease_file:
         parameters["lease_file"] = lease_file
     try:
-        return call_agent("dhcp.kea.leases", parameters)
+        result = call_agent("dhcp.kea.leases", parameters)
     except AgentError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    leases = result.get("leases", [])
+    return {
+        "leases": leases[offset:offset + limit],
+        "total": len(leases),
+        "limit": limit,
+        "offset": offset,
+        "family": result.get("family", family),
+    }
 
 
 @router.get("/dhcp/reservations")
@@ -498,13 +560,18 @@ async def validate(
     db: ORMSession = Depends(get_db),
     user: User = Depends(require_roles("Administrator", "Operator")),
 ):
-    from backend.app.agent.core.config import agent_settings
-    from backend.app.agent.operations.kea import _native_validate
     family = 6 if ":" in candidate.subnet else 4
-    validation = _native_validate(candidate.content or "", agent_settings, family)
-    record_audit(db, "dhcp.validate", candidate.subnet, "success" if validation["valid"] else "invalid", request, user.id)
-    if not validation["valid"]:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=validation["message"])
+    try:
+        validation = call_agent(
+            "dhcp.kea.validate",
+            {"subnet": candidate.subnet, "content": candidate.content or "", "family": family},
+        )
+    except AgentError as exc:
+        record_audit(db, "dhcp.validate", candidate.subnet, f"error:{exc.code}", request, user.id)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    record_audit(db, "dhcp.validate", candidate.subnet, "success" if validation.get("valid") else "invalid", request, user.id)
+    if not validation.get("valid"):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=validation.get("message"))
     return validation
 
 
@@ -515,10 +582,16 @@ async def apply(
     db: ORMSession = Depends(get_db),
     user: User = Depends(require_roles("Administrator")),
 ):
+    if data.dry_run and not data.candidate_id:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="dry_run requires candidate_id")
     if data.candidate_id:
         result = _agent_call(
             "config.apply.staged",
-            {"config": "kea6" if data.family == 6 else "kea", "candidate_id": data.candidate_id},
+            {
+                "config": "kea6" if data.family == 6 else "kea",
+                "candidate_id": data.candidate_id,
+                "dry_run": data.dry_run,
+            },
             user,
             request,
             db,
@@ -694,11 +767,12 @@ async def update_record(
     identifier: str,
     record: RecordUpdate,
     request: Request,
+    zone: str,
     db: ORMSession = Depends(get_db),
     user: User = Depends(require_roles("Administrator", "Operator")),
 ):
     parameters = record.model_dump()
-    parameters.update({"zone": identifier, "action": "update"})
+    parameters.update({"zone": zone, "name": identifier, "action": "update"})
     result = _agent_call("dns.bind9.zone.preview", parameters, user, request, db, "dns.record.update")
     return {"updated": True, **result}
 
@@ -782,7 +856,7 @@ async def apply_dns(
 ):
     result = _agent_call(
         "dns.bind9.zone.apply",
-        {"zone": data.zone, "candidate_id": data.candidate_id},
+        {"zone": data.zone, "candidate_id": data.candidate_id, "dry_run": data.dry_run},
         user,
         request,
         db,
@@ -792,12 +866,55 @@ async def apply_dns(
 
 
 @router.get("/operations")
-async def operations(user: User = Depends(get_current_user)):
+async def operations(
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    user: User = Depends(get_current_user),
+):
     try:
         records = call_agent("operations.list")
     except AgentError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
-    return {"operations": records.get("operations", [])}
+    operations_list = records.get("operations", [])
+    return {
+        "operations": operations_list[offset:offset + limit],
+        "total": len(operations_list),
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+@router.get("/audit/logs")
+async def audit_logs(
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    action: str | None = None,
+    db: ORMSession = Depends(get_db),
+    user: User = Depends(require_roles("Administrator")),
+):
+    query = db.query(AuditLog)
+    if action:
+        query = query.filter(AuditLog.action == action)
+    total = query.count()
+    rows = query.order_by(AuditLog.created_at.desc()).offset(offset).limit(limit).all()
+    return {
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "logs": [
+            {
+                "id": str(log.id),
+                "user_id": str(log.user_id) if log.user_id else None,
+                "action": log.action,
+                "resource": log.resource,
+                "result": log.result,
+                "ip_address": log.ip_address,
+                "user_agent": log.user_agent,
+                "created_at": log.created_at.isoformat() if log.created_at else None,
+            }
+            for log in rows
+        ],
+    }
 
 
 @router.get("/operations/{identifier}")

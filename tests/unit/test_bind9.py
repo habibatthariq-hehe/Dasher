@@ -1,14 +1,16 @@
 import os
+import subprocess
 import tempfile
 import threading
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import backend.app.services.agent_client as agent_client
 from backend.app.agent.core.config import agent_settings
 from backend.app.agent.ipc.server import AgentServer
-from backend.app.agent.operations import bind9_zone
+from backend.app.agent.operations import bind9, bind9_zone
 
 
 class Bind9ZoneTest(unittest.TestCase):
@@ -57,6 +59,19 @@ class Bind9ZoneTest(unittest.TestCase):
         added = bind9_zone.add_record(content, "example.com", "txt", "TXT", "hello world")
         self.assertIn("; top comment", added)
         self.assertIn('txt 3600 IN TXT hello world', added)
+
+
+class CheckzoneTempFileTest(unittest.TestCase):
+    def test_temp_file_removed_after_validation(self):
+        with tempfile.TemporaryDirectory() as base:
+            settings = replace(agent_settings, staging_dir=base)
+            content = "$ORIGIN example.com.\n$TTL 3600\n@ IN SOA ns hostmaster (\n 1 ; serial\n)\n"
+            with patch.object(bind9.shutil, "which", return_value="/usr/sbin/named-checkzone"), patch.object(
+                bind9.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "ok")
+            ):
+                result = bind9._checkzone(settings, "example.com", content)
+        self.assertTrue(result["valid"])
+        self.assertEqual(list(Path(base).glob("zone-*.conf")), [])
 
 
 class Bind9AgentTest(unittest.TestCase):

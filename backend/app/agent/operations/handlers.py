@@ -8,6 +8,7 @@ from ..ipc.operations.adapters.isc import ISCDHCPServiceAdapter
 from ..ipc.operations.systemd.service import SystemdServiceAdapter
 from ..ipc.protocol import AgentRequest
 from . import bind9, isc, kea, transaction
+from .health import service_health
 
 ADAPTERS = {
     "kea": KeaDHCPServiceAdapter(),
@@ -61,7 +62,18 @@ def dispatch(settings: AgentSettings, request: AgentRequest) -> dict[str, object
         config_key = parameters.get("config", "kea")
         applied = transaction.apply(settings, {**parameters, "config": config_key})
         family = 6 if config_key == "kea6" else 4
-        return {**applied, "family": family, "reload": kea._reload_kea(settings, family)}
+        if config_key in ("kea", "kea6"):
+            reload = kea._reload_kea(settings, family)
+            health = service_health(settings, f"kea-dhcp{family}.service")
+        else:
+            reload = "skipped: not a Kea config"
+            health = {"unit": config_key, "active": False, "detail": "not checked"}
+        return {**applied, "family": family, "reload": reload, "health": health}
+    if operation == "config.apply.plan":
+        steps = parameters.get("steps")
+        if not isinstance(steps, list):
+            raise ValueError("steps must be a list")
+        return transaction.apply_plan(settings, steps)
     if operation == "config.rollback":
         return transaction.rollback(settings, parameters)
 

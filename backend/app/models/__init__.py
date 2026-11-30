@@ -35,6 +35,19 @@ class Session(Base):
     created_at = Column(DateTime, default=_now)
 
 
+class ApiToken(Base):
+    __tablename__ = "api_tokens"
+
+    id = Column(Uuid, primary_key=True, default=_id)
+    user_id = Column(Uuid, nullable=False, index=True)
+    name = Column(String, nullable=False)
+    token_hash = Column(String, unique=True, nullable=False)
+    scopes = Column(JSON, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    created_at = Column(DateTime, default=_now)
+    revoked = Column(Boolean, default=False, nullable=False)
+
+
 class ServiceInstance(Base):
     __tablename__ = "service_instances"
 
@@ -95,6 +108,6 @@ class SettingsRecord(Base):
 Settings = SettingsRecord
 
 __all__ = [
-    "User", "Session", "ServiceInstance", "ConfigBackup", "Operation",
+    "User", "Session", "ApiToken", "ServiceInstance", "ConfigBackup", "Operation",
     "AuditLog", "SettingsRecord", "Settings",
 ]

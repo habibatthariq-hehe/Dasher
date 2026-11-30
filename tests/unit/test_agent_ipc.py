@@ -7,10 +7,13 @@ import threading
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import backend.app.services.agent_client as agent_client
 from backend.app.agent.core.config import agent_settings
+from backend.app.agent.ipc.protocol import AgentRequest
 from backend.app.agent.ipc.server import AgentServer
+from backend.app.agent.operations import handlers
 
 
 def raw_call(path: str, payload: bytes) -> dict:
@@ -63,6 +66,44 @@ class AgentIPCTest(unittest.TestCase):
     def test_socket_permissions(self):
         mode = stat.S_IMODE(Path(self.settings.socket_path).stat().st_mode)
         self.assertEqual(mode, 0o660)
+
+    def test_close_during_serve_does_not_raise(self):
+        class FakeSocket:
+            def __init__(self, server):
+                self.server = server
+                self.calls = 0
+
+            def settimeout(self, value):
+                self.calls += 1
+                if self.calls >= 2:
+                    self.server._socket = None
+
+            def accept(self):
+                raise socket.timeout()
+
+        server = AgentServer(self.settings)
+        server._socket = FakeSocket(server)
+        server.serve_forever()
+
+    def test_apply_staged_reloads_only_kea(self):
+        with patch.object(handlers.transaction, "apply", return_value={"applied": True}), patch.object(
+            handlers.kea, "_reload_kea", return_value="reload requested"
+        ) as reload:
+            dns_request = AgentRequest(
+                operation="config.apply.staged",
+                request_id="x",
+                parameters={"config": "bind9", "candidate_id": "c"},
+            )
+            dns_result = handlers.dispatch(self.settings, dns_request)
+            kea_request = AgentRequest(
+                operation="config.apply.staged",
+                request_id="y",
+                parameters={"config": "kea", "candidate_id": "c"},
+            )
+            kea_result = handlers.dispatch(self.settings, kea_request)
+        self.assertEqual(dns_result["reload"], "skipped: not a Kea config")
+        self.assertEqual(kea_result["reload"], "reload requested")
+        self.assertEqual(reload.call_count, 1)
 
     def test_ping(self):
         self.assertEqual(agent_client.call_agent("system.ping"), {"pong": True})

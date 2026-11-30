@@ -64,9 +64,12 @@ class AgentServer:
         if self._socket is None:
             self.start()
         while not self._stop.is_set():
-            self._socket.settimeout(0.5)
+            server = self._socket
+            if server is None:
+                break
             try:
-                connection, _ = self._socket.accept()
+                server.settimeout(0.5)
+                connection, _ = server.accept()
             except socket.timeout:
                 continue
             except OSError:

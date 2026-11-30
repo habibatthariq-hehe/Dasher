@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, field_validator
 
 
 def _validate_username(value: str) -> str:
@@ -51,6 +51,42 @@ class SessionOut(BaseModel):
     created_at: str | None
 
 
+class ApiTokenCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    scopes: list[str] = Field(default_factory=lambda: ["read"])
+    days: int = Field(default=30, ge=1, le=365)
+
+    @field_validator("scopes")
+    @classmethod
+    def scopes_allowed(cls, value: list[str]) -> list[str]:
+        allowed = {"read", "write", "admin"}
+        if not value or any(scope not in allowed for scope in value):
+            raise ValueError("scopes must include read, write or admin")
+        return list(dict.fromkeys(value))
+
+
+class ApiTokenOut(BaseModel):
+    id: str
+    name: str
+    scopes: list[str]
+    expires_at: str
+    created_at: str | None
+    revoked: bool
+
+
+class ApiTokenCreated(ApiTokenOut):
+    token: str
+
+
 class SettingsUpdate(BaseModel):
     key: str = Field(min_length=1)
+
+    @field_validator("key")
+    @classmethod
+    def key_not_secret(cls, value: str) -> str:
+        lowered = value.lower()
+        if any(part in lowered for part in ("password", "secret", "token", "api_key", "apikey", "private_key")):
+            raise ValueError("settings cannot store secrets")
+        return value
+
     value: dict

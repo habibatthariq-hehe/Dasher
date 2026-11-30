@@ -3,7 +3,7 @@
 **Project:** Dasher Manager (open-source Linux server administration platform)  
 **Repo:** `/home/yusuf/Projects/Dasher`  
 **Git branch:** `master`  
-**Last updated:** Post-MVP session — P1 features implemented, `.deb` validated on a Debian 13 VM; changes are uncommitted in the working tree.  
+**Last updated:** Post-MVP hardening session — P2/P3 improvements implemented, `.deb` install/remove/purge verified on a Debian 13 VM; changes are uncommitted in the working tree.  
 
 ## Session summary
 
@@ -41,6 +41,11 @@ Every milestone (M1–M12) was inspected, debugged, fixed and verified in the or
 | P1 structured unified-diff previews (DHCP/DNS/Operations) | Done |
 | P1 Vitest frontend security tests (CSRF/XSS) | Done |
 | `.deb` install/upgrade verification on Debian 13 VM | Done (preview-only against real Kea/ISC/BIND9) |
+| `.deb` remove/purge lifecycle on Debian 13 VM | Done (data preserved by default, explicit purge removes it) |
+| Scoped API tokens and secret-storage guards | Done |
+| Version-aware validators, post-apply health, Kea v6 prefix delegation | Done |
+| Multi-file transactions, dry-run flag, crash recovery | Done |
+| Pagination, JSON audit export, Prometheus metrics, chart code-splitting | Done |
 
 ## Changes made (by milestone)
 
@@ -147,6 +152,17 @@ Every milestone (M1–M12) was inspected, debugged, fixed and verified in the or
 - Installed on Debian 13 (`192.168.122.53`) via Ansible: package present, both services active, DB migrated to `0002_auth_audit`, agent socket `root:dasher` `0660`, `/health` OK.
 - Preview-only checks against real Kea 2.6.3 (v4/v6), ISC 4.4.3-P1 (v4/v6) and BIND9 9.20.30 passed with native validators; no live DHCP/DNS configuration was applied.
 
+### Post-MVP — hardening and platform work
+
+- Fixed `/dhcp/validate` to call the agent instead of importing agent code into FastAPI; Kea native validation now falls back to the system temp dir when the config dir is unwritable.
+- Fixed `AgentServer.serve_forever` shutdown race, `named-checkzone` temp-file leak, `PUT /dns/records/{identifier}` zone wiring, and `config.apply.staged` reloading Kea for non-Kea configs.
+- Makefile now defaults to `.venv/bin/python` when present.
+- Replaced the opt-in Bearer session path with scoped automation tokens (`/auth/tokens`), HTTP-only cookie sessions for the UI, and schema-level rejection of secret-looking settings keys.
+- Added Kea version-aware syntax checks, service health results after apply, and DHCPv6 prefix delegation (`pd-pools`).
+- Added multi-file transaction plans (`config.apply.plan`), an explicit `dry_run` apply flag, and startup recovery of interrupted operations.
+- Added pagination to operations, leases and audit logs, a JSON rotating audit-file export, a Prometheus `/metrics` endpoint, and lazy-loaded chart bundles.
+- Verified the built `.deb` on a Debian 13 VM: install, services active, health OK, remove, default purge (data preserved), and `DASHER_PURGE_DATA=1` purge (data removed).
+
 ## Bugs found and fixed (highlights)
 
 - M2: Alembic created no tables; invalid `Depends()` signatures; circular adapter imports.
@@ -166,8 +182,8 @@ Every milestone (M1–M12) was inspected, debugged, fixed and verified in the or
 ## Verification baseline (final)
 
 ```bash
-make test         # 105 tests pass (unit 79, integration 12, security 14; packaging included)
-make test-unit    # 79 pass even without frontend/dist
+make test         # 123 tests pass (unit + integration + security + packaging)
+make test-unit    # passes even without frontend/dist
 make test-frontend # 8 Vitest tests (CSRF headers, safe rendering)
 make lint         # ruff clean
 make build        # frontend type-check + Vite build
@@ -193,8 +209,8 @@ See `docs/RUNNING_ON_DEBIAN.md` for the complete walkthrough.
 
 ## Known notes / remaining work
 
-- All milestones M1–M12 and the post-MVP P1 items are implemented; current work is staged but not committed.
-- Remaining: `.deb` remove/purge lifecycle and a Debian 12 VM check (install/reinstall were verified on Debian 13).
+- All milestones M1–M12 and the post-MVP P1/P2 items are implemented; current work is uncommitted.
+- Remaining: a Debian 12 VM check (install, remove and purge were verified on Debian 13; no Debian 12 VM was available).
 - Non-blocking: Vite warns about a ~651 KB JS chunk (Recharts); `datetime.utcnow()` deprecation warnings; Kea config rewrites drop comments (values are preserved), making the first structured diff large.
 - The VM sudo password was passed on the command line for Ansible; rotate it if the VM is anyone else's.
 - See `REMAINING_WORK_PLAN.md` for the post-MVP improvement backlog (diff previews, further adapter depth, observability, platform extensions).

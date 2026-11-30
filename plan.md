@@ -213,7 +213,7 @@ Both must support predictable startup, shutdown, failure reporting.
 | M11 | Integration and security tests (94 tests) | Done |
 | M12 | Debian packaging | Done |
 
-**Progress note:** M1–M12 are implemented and verified. `make test` runs 105 tests (plus 8 Vitest frontend tests via `make test-frontend`), `make lint` is clean, `make build` and `make deb` succeed. See [progress.md](progress.md) for the full change log and [REMAINING_WORK_PLAN.md](REMAINING_WORK_PLAN.md) for the M12 scope and post-MVP improvement backlog.
+**Progress note:** M1–M12 are implemented and verified. `make test` runs 123 tests (plus 8 Vitest frontend tests via `make test-frontend`), `make lint` is clean, `make build` and `make deb` succeed. See [progress.md](progress.md) for the full change log and [REMAINING_WORK_PLAN.md](REMAINING_WORK_PLAN.md) for the M12 scope and post-MVP improvement backlog.
 
 ## 17. Architectural Constraints (repeated)
 1. No direct root execution from FastAPI.
@@ -244,11 +244,11 @@ These do not prevent release but should be addressed when convenient. None break
 
 | Item | Impact | Suggested fix |
 |---|---|---|
-| Vite bundle ~633 KB (Recharts) | Slow initial load on modest servers | Code-split pages with `React.lazy` / dynamic imports; configure `manualChunks` for Recharts |
+| ~~Vite bundle ~633 KB (Recharts)~~ | ~~Slow initial load on modest servers~~ | Implemented: Dashboard is lazy-loaded and Recharts is a separate chunk |
 | Recharts 2.x deprecated upstream | No upstream bugfixes | Evaluate Recharts 3 migration or a lighter chart library |
 | `datetime.utcnow()` deprecation warnings | Python 3.12+ warnings, future removal | Switch to timezone-aware `datetime.now(timezone.utc)` consistently in models, security, transaction metadata |
 | ~~No frontend test runner~~ | ~~XSS/CSRF regressions in UI undetected~~ | Implemented: Vitest + Testing Library cover CSRF headers and safe rendering (`make test-frontend`) |
-| Bearer-token opt-in still present | Token could leak via XSS if misused | Move to HttpOnly-cookie-only mode once all clients use cookies |
+| ~~Bearer-token opt-in still present~~ | ~~Token could leak via XSS if misused~~ | Implemented: cookie-only sessions; scoped automation tokens via `/auth/tokens` |
 | `ResourceWarning: unclosed database` in tests | Test noise, possible connection leak | Ensure all test DB sessions are explicitly closed in `tearDown` |
 | Pytest declared but unused (`requirements-dev.txt`, `pyproject.toml`) | Confusing tooling | Either migrate tests to pytest or remove the unused config/dependency |
 | CJS Vite config warning | Deprecation notice in builds | Rename `vite.config.ts` to `vite.config.mts` (ESM) |

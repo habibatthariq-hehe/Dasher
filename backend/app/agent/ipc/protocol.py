@@ -11,6 +11,7 @@ ALLOWED_OPERATIONS = frozenset({
     "config.validate",
     "config.apply",
     "config.apply.staged",
+    "config.apply.plan",
     "config.rollback",
     "operations.list",
     "operations.get",

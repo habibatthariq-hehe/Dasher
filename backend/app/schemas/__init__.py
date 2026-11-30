@@ -1,4 +1,7 @@
 from .auth import (
+    ApiTokenCreate,
+    ApiTokenCreated,
+    ApiTokenOut,
     PasswordChange,
     SessionOut,
     SettingsUpdate,
@@ -11,6 +14,7 @@ from .subnet import ReservationCreate, SubnetApply, SubnetCalculateParams, Subne
 
 __all__ = [
     "UserLogin", "UserOut", "TokenOut", "SettingsUpdate", "PasswordChange", "SessionOut",
+    "ApiTokenCreate", "ApiTokenOut", "ApiTokenCreated",
     "SubnetCreate", "SubnetUpdate", "SubnetApply", "SubnetCandidate", "ReservationCreate", "SubnetCalculateParams",
     "ZoneCreate", "ZoneUpdate", "RecordCreate", "RecordUpdate", "Candidate", "ZoneApply",
 ]

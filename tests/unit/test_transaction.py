@@ -42,6 +42,44 @@ class TransactionEngineTest(unittest.TestCase):
         self.assertEqual([item["to"] for item in record["history"]][-1], "SUCCEEDED")
         self.assertIn("BACKUP_CREATED", [item["to"] for item in record["history"]])
 
+    def test_dry_run_does_not_modify_file(self):
+        staged = transaction.stage(self.settings, {"config": "service", "content": '{"updated": true}\n'})
+        result = transaction.apply(
+            self.settings,
+            {"config": "service", "candidate_id": staged["candidate_id"], "dry_run": True},
+        )
+        self.assertFalse(result["applied"])
+        self.assertEqual(result["state"], "PREVIEW_READY")
+        self.assertEqual(json.loads(self.config_file.read_text()), {"original": True})
+
+    def test_plan_applies_multiple_files(self):
+        second = Path(self.temporary.name) / "second.conf"
+        second.write_text('{"original": 2}\n', encoding="utf-8")
+        settings = replace(
+            self.settings,
+            config_paths={"service": str(self.config_file), "second": str(second)},
+        )
+        first = transaction.stage(settings, {"config": "service", "content": '{"updated": 1}\n'})
+        other = transaction.stage(settings, {"config": "second", "content": '{"updated": 2}\n'})
+        result = transaction.apply_plan(
+            settings,
+            [
+                {"config": "service", "candidate_id": first["candidate_id"]},
+                {"config": "second", "candidate_id": other["candidate_id"]},
+            ],
+        )
+        self.assertEqual(result["state"], "SUCCEEDED")
+        self.assertEqual(len(result["steps"]), 2)
+        self.assertEqual(json.loads(self.config_file.read_text()), {"updated": 1})
+        self.assertEqual(json.loads(second.read_text()), {"updated": 2})
+
+    def test_recover_pending_marks_operations(self):
+        record = transaction._operation_record("a" * 32, "service")
+        transaction._transition(self.settings, record, transaction.OperationState.APPLYING)
+        recovered = transaction.recover_pending(self.settings)
+        self.assertIn(record["operation_id"], recovered)
+        self.assertEqual(transaction.get_operation(self.settings, record["operation_id"])["state"], "RECOVERY_REQUIRED")
+
     def test_auto_rollback_on_verification_failure(self):
         staged = transaction.stage(self.settings, {"config": "service", "content": '{"bad": true}\n'})
         with self.assertRaises(ValueError):

@@ -26,6 +26,15 @@ class PackagingTest(unittest.TestCase):
         self.assertIn("# preserve /var/lib/dasher-manager", postrm)
         self.assertIn("DASHER_PURGE_DATA", postrm)
 
+    def test_remove_preserves_data_and_purge_is_explicit(self):
+        postrm = (ROOT / "packaging" / "debian" / "dasher-manager.postrm").read_text()
+        purge_body = postrm.split("purge)", 1)[1].split(";;", 1)[0]
+        remove_body = postrm.split("remove|upgrade|failed-upgrade|abort-install|abort-upgrade|disappear)", 1)[1].split(";;", 1)[0]
+        self.assertIn("rm -rf /etc/dasher-manager", purge_body)
+        self.assertIn("rm -rf /var/lib/dasher-manager", purge_body)
+        self.assertIn("DASHER_PURGE_DATA", purge_body)
+        self.assertEqual(remove_body.strip(), "")
+
     def test_systemd_units_present(self):
         units = ROOT / "packaging" / "systemd"
         backend = (units / "dasher-backend.service").read_text()

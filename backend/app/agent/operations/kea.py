@@ -1,5 +1,6 @@
 import os
 import pwd
+import re
 import shutil
 import subprocess
 import tempfile
@@ -10,6 +11,7 @@ from ..ipc.operations.adapters.dhcp.kea import KeaDHCPServiceAdapter
 from ..ipc.protocol import AgentRequest
 from . import transaction
 from .diff import unified_diff
+from .health import service_health
 from .kea_config import calculate_subnet, list_leases, list_subnets, mutate_config
 
 ADAPTER = KeaDHCPServiceAdapter()
@@ -32,6 +34,17 @@ def _kea_user() -> str | None:
     return None
 
 
+def _native_version(executable: str) -> str:
+    try:
+        result = subprocess.run(
+            [executable, "-V"], capture_output=True, text=True, timeout=3, check=False, env=COMMAND_ENV
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    match = re.search(r"\b\d+\.\d+(?:\.\d+)?\b", result.stdout + result.stderr)
+    return match.group(0) if match else "unknown"
+
+
 def _native_validate(content: str, settings: AgentSettings, family: int = 4) -> dict:
     executable = shutil.which("kea-dhcp4" if family == 4 else "kea-dhcp6")
     if executable is None:
@@ -40,16 +53,24 @@ def _native_validate(content: str, settings: AgentSettings, family: int = 4) -> 
     directory = Path(settings.config_paths[config_key]).parent
     if not directory.is_dir():
         directory = Path(tempfile.gettempdir())
-    with tempfile.NamedTemporaryFile("w", suffix=".conf", dir=directory, delete=False, encoding="utf-8") as handle:
-        handle.write(content)
-        candidate_path = handle.name
-    os.chmod(candidate_path, 0o644)
-    command = [executable, "-t", candidate_path]
-    user = _kea_user()
-    runuser = shutil.which("runuser")
-    if user and runuser and os.geteuid() == 0:
-        command = [runuser, "-u", user, "--", *command]
+    candidate_path: str | None = None
     try:
+        try:
+            with tempfile.NamedTemporaryFile("w", suffix=".conf", dir=directory, delete=False, encoding="utf-8") as handle:
+                handle.write(content)
+                candidate_path = handle.name
+        except OSError:
+            with tempfile.NamedTemporaryFile("w", suffix=".conf", delete=False, encoding="utf-8") as handle:
+                handle.write(content)
+                candidate_path = handle.name
+        os.chmod(candidate_path, 0o644)
+        version = _native_version(executable)
+        major = int(version.split(".", 1)[0]) if version.split(".", 1)[0].isdigit() else None
+        command = [executable, "-t", "-c", candidate_path] if major is not None and major < 2 else [executable, "-t", candidate_path]
+        user = _kea_user()
+        runuser = shutil.which("runuser")
+        if user and runuser and os.geteuid() == 0:
+            command = [runuser, "-u", user, "--", *command]
         result = subprocess.run(
             command,
             capture_output=True,
@@ -61,13 +82,15 @@ def _native_validate(content: str, settings: AgentSettings, family: int = 4) -> 
     except (OSError, subprocess.SubprocessError) as exc:
         return {"available": True, "valid": False, "message": str(exc)}
     finally:
-        try:
-            os.unlink(candidate_path)
-        except OSError:
-            pass
+        if candidate_path is not None:
+            try:
+                os.unlink(candidate_path)
+            except OSError:
+                pass
     return {
         "available": True,
         "valid": result.returncode == 0,
+        "version": version,
         "message": (result.stderr or result.stdout).strip()[:1000],
     }
 
@@ -131,6 +154,7 @@ def _build_candidate(settings: AgentSettings, parameters: dict, action: str) -> 
         options={key: value for key, value in options.items() if value is not None},
         original_subnet=str(parameters.get("original_subnet") or subnet),
         family=family,
+        prefix_delegation=parameters.get("prefix_delegation") if isinstance(parameters.get("prefix_delegation"), dict) else None,
     )
     validation = _native_validate(candidate, settings, family)
     if not validation["valid"]:
@@ -170,6 +194,7 @@ def _modify(settings: AgentSettings, parameters: dict, action: str) -> dict:
         options={key: value for key, value in options.items() if value is not None},
         original_subnet=str(parameters.get("original_subnet") or subnet),
         family=family,
+        prefix_delegation=parameters.get("prefix_delegation") if isinstance(parameters.get("prefix_delegation"), dict) else None,
     )
     validation = _native_validate(candidate, settings, family)
     if not validation["valid"]:
@@ -184,6 +209,7 @@ def _modify(settings: AgentSettings, parameters: dict, action: str) -> dict:
         "calculation": calculation,
         "backup_id": applied["backup_id"],
         "reload": reload_result,
+        "health": service_health(settings, f"kea-dhcp{family}.service"),
     }
 
 

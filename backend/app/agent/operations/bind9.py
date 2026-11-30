@@ -8,6 +8,7 @@ from ..core.config import AgentSettings
 from ..ipc.protocol import AgentRequest
 from . import bind9_zone
 from .diff import unified_diff
+from .health import service_health
 
 COMMAND_ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
 ZONE_RE = re.compile(r'zone\s+"([^"]+)"\s*\{', re.IGNORECASE)
@@ -63,15 +64,27 @@ def _detect(settings: AgentSettings) -> dict:
     }
 
 
+def _native_version(executable: str) -> str:
+    try:
+        result = subprocess.run(
+            [executable, "-v"], capture_output=True, text=True, timeout=3, check=False, env=COMMAND_ENV
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    match = re.search(r"\b\d+\.\d+(?:\.\d+)?\b", result.stdout + result.stderr)
+    return match.group(0) if match else "unknown"
+
+
 def _checkconf(settings: AgentSettings) -> dict:
     executable = shutil.which("named-checkconf")
     if not executable:
         return {"available": False, "valid": True, "message": "named-checkconf not installed; skipped"}
+    version = _native_version(executable)
     try:
         result = subprocess.run([executable, str(_named_conf(settings))], capture_output=True, text=True, timeout=10, check=False, env=COMMAND_ENV)
     except (OSError, subprocess.SubprocessError) as exc:
         return {"available": True, "valid": False, "message": str(exc)}
-    return {"available": True, "valid": result.returncode == 0, "message": (result.stderr or result.stdout).strip()[:1000] or "valid"}
+    return {"available": True, "valid": result.returncode == 0, "version": version, "message": (result.stderr or result.stdout).strip()[:1000] or "valid"}
 
 
 def _stage_zone(settings: AgentSettings, content: str) -> str:
@@ -92,12 +105,15 @@ def _checkzone(settings: AgentSettings, zone: str, content: str) -> dict:
     base = Path(settings.staging_dir)
     base.mkdir(parents=True, exist_ok=True, mode=0o700)
     candidate = base / f"zone-{uuid.uuid4().hex}.conf"
-    candidate.write_text(content, encoding="utf-8")
+    version = _native_version(executable)
     try:
+        candidate.write_text(content, encoding="utf-8")
         result = subprocess.run([executable, zone, str(candidate)], capture_output=True, text=True, timeout=10, check=False, env=COMMAND_ENV)
     except (OSError, subprocess.SubprocessError) as exc:
         return {"available": True, "valid": False, "message": str(exc)}
-    return {"available": True, "valid": result.returncode == 0, "message": (result.stderr or result.stdout).strip()[:1000] or "valid"}
+    finally:
+        candidate.unlink(missing_ok=True)
+    return {"available": True, "valid": result.returncode == 0, "version": version, "message": (result.stderr or result.stdout).strip()[:1000] or "valid"}
 
 
 def _list_zones(settings: AgentSettings) -> list[dict]:
@@ -194,6 +210,8 @@ def dispatch_bind9(settings: AgentSettings, request: AgentRequest) -> dict:
         validation = _checkzone(settings, zone, content)
         if not validation["valid"]:
             raise ValueError(f"zone validation failed: {validation['message']}")
+        if parameters.get("dry_run"):
+            return {"applied": False, "dry_run": True, "zone": zone, "preview": content, "validation": validation}
         result = _apply_zone(settings, zone, content)
         conf_validation = _checkconf(settings)
         reload_result = "skipped"
@@ -206,7 +224,12 @@ def dispatch_bind9(settings: AgentSettings, request: AgentRequest) -> dict:
                     reload_result = "reload requested"
             except (OSError, subprocess.SubprocessError):
                 reload_result = "failed"
-        return {**result, "conf_validation": conf_validation, "reload": reload_result}
+        return {
+            **result,
+            "conf_validation": conf_validation,
+            "reload": reload_result,
+            "health": service_health(settings, "named.service"),
+        }
     if operation == "dns.bind9.adoption.token":
         action = str(parameters["action"])
         target = str(parameters["target"])

@@ -151,8 +151,29 @@ def list_subnets(content: str, family: int = 4) -> list[dict[str, Any]]:
     return [candidate for candidate in config.get("Dhcp4" if family == 4 else "Dhcp6", {}).get(subnet_key, []) if isinstance(candidate, dict)]
 
 
-def _subnet_entry(subnet: str, pool: str | None, options: dict[str, Any] | None, family: int = 4) -> dict[str, Any]:
+def _prefix_pool(prefix_delegation: dict[str, Any]) -> dict[str, Any]:
+    network = ipaddress.ip_network(str(prefix_delegation.get("prefix", "")), strict=False)
+    if network.version != 6:
+        raise ValueError("prefix delegation requires an IPv6 prefix")
+    prefix_len = int(prefix_delegation.get("prefix_len", prefix_delegation.get("prefix-len", network.prefixlen)))
+    delegated_len = int(prefix_delegation.get("delegated_len", prefix_delegation.get("delegated-len", prefix_len + 8)))
+    if not 0 < prefix_len <= 128 or not prefix_len < delegated_len <= 128:
+        raise ValueError("invalid prefix delegation lengths")
+    return {"prefix": str(network), "prefix-len": prefix_len, "delegated-len": delegated_len}
+
+
+def _subnet_entry(
+    subnet: str,
+    pool: str | None,
+    options: dict[str, Any] | None,
+    family: int = 4,
+    prefix_delegation: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     entry: dict[str, Any] = {"subnet": subnet}
+    if prefix_delegation:
+        if family != 6:
+            raise ValueError("prefix delegation is only supported for DHCPv6")
+        entry["pd-pools"] = [_prefix_pool(prefix_delegation)]
     if pool:
         parsed = parse_pool(pool, subnet)
         entry["pools"] = [{"pool": f"{parsed['first']}-{parsed['last']}"}]
@@ -197,6 +218,7 @@ def mutate_config(
     original_subnet: str | None = None,
     reservation: dict[str, str] | None = None,
     family: int = 4,
+    prefix_delegation: dict[str, Any] | None = None,
 ) -> str:
     config = parse_json(content)
     section, subnet_key = _section(config, family)
@@ -211,15 +233,15 @@ def mutate_config(
     if action == "create":
         if find(subnet or ""):
             raise ValueError("subnet already exists")
-        created = _subnet_entry(subnet or "", pool, options, family)
+        created = _subnet_entry(subnet or "", pool, options, family, prefix_delegation)
         _assign_subnet_id(created, subnets, subnet or "", family)
         subnets.append(created)
     elif action == "update":
         target = find(original_subnet or subnet or "")
         if target is None:
             raise ValueError("subnet not found")
-        managed_keys = {"subnet", "pools", "option-data"}
-        updated = _subnet_entry(subnet or original_subnet or "", pool, options, family)
+        managed_keys = {"subnet", "pools", "option-data", "pd-pools"}
+        updated = _subnet_entry(subnet or original_subnet or "", pool, options, family, prefix_delegation)
         old_subnet = target.get("subnet")
         for key in list(target.keys()):
             if key in managed_keys:

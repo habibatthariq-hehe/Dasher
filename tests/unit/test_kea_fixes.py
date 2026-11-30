@@ -1,15 +1,18 @@
 import json
 import os
+import subprocess
 import tempfile
 import threading
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import backend.app.services.agent_client as agent_client
 from backend.app.agent.core.config import agent_settings
 from backend.app.agent.ipc.server import AgentServer
-from backend.app.agent.operations import kea_config
+from backend.app.agent.operations import kea, kea_config
+from backend.app.agent.operations.health import service_health
 from backend.app.agent.operations.kea_config import calculate_subnet, mutate_config
 
 
@@ -45,6 +48,52 @@ class KeaFixesTest(unittest.TestCase):
         self.assertEqual(parsed["Dhcp4"]["client-classes"], ["keep"])
         self.assertEqual(parsed["Dhcp4"]["subnet4"][0]["subnet"], "10.70.0.0/24")
         self.assertGreater(parsed["Dhcp4"]["subnet4"][0]["id"], 0)
+
+    def test_native_validate_falls_back_when_config_dir_unwritable(self):
+        with tempfile.TemporaryDirectory() as base:
+            locked = os.path.join(base, "etc_kea")
+            os.mkdir(locked, mode=0o500)
+            settings = replace(agent_settings, config_paths={"kea": os.path.join(locked, "kea-dhcp4.conf")})
+            with patch.object(kea.shutil, "which", return_value="/usr/sbin/kea-dhcp4"), patch.object(
+                kea.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")
+            ):
+                result = kea._native_validate('{"Dhcp4": {}}', settings, 4)
+        self.assertTrue(result["valid"])
+
+    def test_prefix_delegation_v6(self):
+        original = json.dumps({"Dhcp6": {"subnet6": []}})
+        candidate = kea_config.mutate_config(
+            original,
+            "create",
+            subnet="2001:db8:10::/48",
+            family=6,
+            prefix_delegation={"prefix": "2001:db8:10::/48", "prefix_len": "48", "delegated_len": "56"},
+        )
+        entry = json.loads(candidate)["Dhcp6"]["subnet6"][0]
+        self.assertEqual(entry["pd-pools"][0]["delegated-len"], 56)
+
+    def test_prefix_delegation_rejects_ipv4(self):
+        original = json.dumps({"Dhcp4": {"subnet4": []}})
+        with self.assertRaises(ValueError):
+            kea_config.mutate_config(
+                original, "create", subnet="10.0.0.0/24", prefix_delegation={"prefix": "10.0.0.0/24"}
+            )
+
+    def test_native_version_detected(self):
+        with patch.object(kea.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "Kea DHCPv4 1.9.0", "")):
+            self.assertEqual(kea._native_version("/usr/sbin/kea-dhcp4"), "1.9.0")
+
+    def test_legacy_validator_command(self):
+        with patch.object(kea.shutil, "which", return_value="/usr/sbin/kea-dhcp4"), patch.object(
+            kea, "_native_version", return_value="1.9.0"
+        ), patch.object(kea.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")) as run:
+            result = kea._native_validate('{"Dhcp4": {}}', agent_settings, 4)
+        self.assertIn("-c", run.call_args.args[0])
+        self.assertTrue(result["valid"])
+
+    def test_health_respects_unit_allowlist(self):
+        settings = replace(agent_settings, service_units=frozenset())
+        self.assertFalse(service_health(settings, "kea-dhcp4.service")["active"])
 
     def test_v6_router_and_dns_options_distinct(self):
         original = json.dumps({"Dhcp6": {"subnet6": []}})

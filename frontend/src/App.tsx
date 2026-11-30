@@ -1,10 +1,10 @@
-import type { ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Loading } from './components/Status';
 import { useAuth } from './hooks/useAuth';
 import PageLayout from './layouts/PageLayout';
 import BootstrapPage from './pages/Bootstrap';
-import DashboardPage from './pages/Dashboard';
+const DashboardPage = lazy(() => import('./pages/Dashboard'));
 import DhcpPage from './pages/Dhcp';
 import DnsPage from './pages/Dns';
 import LoginPage from './pages/Login';
@@ -28,7 +28,8 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
 
 export default function App() {
   return (
-    <Routes>
+    <Suspense fallback={<Loading label="Loading page…" />}>
+      <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/bootstrap" element={<BootstrapPage />} />
       <Route element={<ProtectedRoute><PageLayout /></ProtectedRoute>}>
@@ -39,7 +40,8 @@ export default function App() {
         <Route path="/dns" element={<DnsPage />} />
         <Route path="/operations" element={<OperationsPage />} />
       </Route>
-      <Route path="*" element={<NotFoundPage />} />
-    </Routes>
+        <Route path="*" element={<NotFoundPage />} />
+      </Routes>
+    </Suspense>
   );
 }

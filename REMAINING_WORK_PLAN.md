@@ -24,7 +24,7 @@ Milestones M1–M12 are complete and verified:
 
 Additional work: UI-to-API wiring (DHCP/DNS/Operations pages) and an adoption-token deletion workflow.
 
-**Verification baseline:** `make test` (105 passing), `make test-frontend` (8 Vitest tests), `make lint` (clean), `make build` (frontend builds), `make deb` (package tree staging), `make deb-verify` (6 packaging tests), Alembic upgrade/downgrade verified. The `.deb` was also installed on a Debian 13 VM and preview-tested against real Kea, ISC and BIND9 services.
+**Verification baseline:** `make test` (123 passing), `make test-frontend` (8 Vitest tests), `make lint` (clean), `make build` (frontend builds with split chart bundle), `make deb` (package tree staging), `make deb-verify` (7 packaging tests), Alembic upgrade/downgrade verified. The `.deb` was installed on a Debian 13 VM and preview-tested against real Kea, ISC and BIND9; remove, default purge and explicit data purge were verified there.
 
 ## 2. Guiding principles (unchanged)
 
@@ -47,7 +47,7 @@ Additional work: UI-to-API wiring (DHCP/DNS/Operations pages) and an adoption-to
 
 **Acceptance:** clean install, upgrade, remove and purge work on both supported Debian releases without modifying existing DHCP/DNS configuration.
 
-**Status:** install and same-version reinstall verified on Debian 13 with Kea/ISC/BIND9 installed; preview operations validated with native parsers. Remove/purge and Debian 12 remain to be verified.
+**Status:** install, remove, default purge and `DASHER_PURGE_DATA=1` purge verified on Debian 13 with Kea/ISC/BIND9 installed; preview operations validated with native parsers. Debian 12 remains to be verified.
 
 ## 4. Further improvements (post-MVP backlog)
 
@@ -58,25 +58,25 @@ These are enhancements beyond the current MVP commitment, ordered by suggested p
 
 ### P1 — Security hardening
 - **XSS/CSRF frontend tests — implemented.** Vitest + Testing Library (`make test-frontend`) verify that mutating requests send the `X-CSRF-Token` header from the cookie, that read-only requests do not, and that API data containing HTML is rendered as inert text.
-- **HttpOnly-cookie-only mode.** Remove the opt-in Bearer token path once the UI is fully cookie-based; keep bearer only for automation with explicit scoping.
-- **Secret storage audit.** Ensure settings can never persist plaintext secrets; add schema-level guards and tests.
+- **HttpOnly-cookie-only mode — implemented.** Session tokens are cookie-only; scoped automation tokens are issued through `/auth/tokens` and rejected after revocation.
+- **Secret storage audit — implemented.** Settings keys containing password/secret/token/key fragments are rejected by the schema.
 
 ### P2 — Service adapter depth
-- **Kea DHCPv6 prefix delegation** and advanced options beyond basic subnet/pool management.
-- **ISC DHCPv6 controlled editing** (currently read-only by spec).
-- **BIND9 zone deletion and record deletion** — currently return 501 pending an explicit adoption workflow; design that workflow.
-- **Native validator fallback.** Detect Kea/BIND versions and adapt validation commands; add parser-based fallback when native binaries are absent.
-- **Service health verification** after apply (query service state / resolve a test record) instead of only reloading.
+- **Kea DHCPv6 prefix delegation — implemented.** `pd-pools` can be provisioned for DHCPv6 subnets.
+- **ISC DHCPv6 controlled editing** remains read-only by spec.
+- **BIND9 zone/record deletion** is implemented behind the adoption-token workflow.
+- **Version-aware native validation — implemented.** Kea and BIND validators report detected versions and adapt legacy command flags; syntax checks remain as fallback.
+- **Service health verification — implemented.** Apply results include systemd health state for Kea and BIND9.
 
 ### P2 — Transaction engine
-- **Multi-file transaction plans** for changes spanning several files (e.g., zone file + `named.conf`), with ordered recovery.
-- **Dry-run mode** that guarantees no persistent changes outside the staging workspace (already true in practice; make it an explicit API flag).
-- **Crash recovery scan** at agent startup to find transactions left in `APPLYING`/`VERIFYING` and move them to `RECOVERY_REQUIRED`.
+- **Multi-file transaction plans — implemented.** `config.apply.plan` applies ordered steps and rolls back earlier files on failure.
+- **Dry-run mode — implemented.** `dry_run` on apply endpoints validates and previews without changing managed files.
+- **Crash recovery scan — implemented.** Agent startup marks interrupted operations as `RECOVERY_REQUIRED` and audits the recovery.
 
 ### P2 — Reliability & observability
-- **Pagination and filtering** on leases, audit logs, and operations for large datasets.
-- **Structured JSON audit events** shipped to syslog/journald, with log rotation.
-- **Prometheus endpoint** (optional future extension in the spec) exposing monitoring metrics.
+- **Pagination and filtering — implemented.** Leases, operations and audit logs accept `limit`/`offset`; audit logs filter by action.
+- **Structured JSON audit events — implemented.** Optional `DASHER_AUDIT_FILE` export with rotation alongside the database audit trail.
+- **Prometheus endpoint — implemented.** `/metrics` exposes CPU, load, memory, swap and disk gauges.
 
 ### P3 — Platform extensions (from the spec's future list)
 - nftables firewall manager, NAT/port forwarding, WireGuard manager, VLAN management.

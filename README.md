@@ -19,7 +19,7 @@ A web-based administration platform for Linux network services. Dasher Manager g
 | **Security** | Argon2id passwords, cookie sessions + CSRF, rate limiting, RBAC, HTTPS option, full audit log |
 | **Agent** | Root service behind a Unix socket with `SO_PEERCRED` checks, operation allowlist, size/time limits |
 
-Native service configuration files remain authoritative. The database is **not** a source of truth for DHCP/DNS config, and adapters preserve settings they do not manage.
+Native service configuration files remain authoritative. The database is **not** a source of truth for DHCP/DNS config, and adapters preserve settings they do not manage. UI sessions are HttpOnly cookies; scoped API tokens are available for automation via `/api/v1/auth/tokens`.
 
 ## Architecture at a glance
 
@@ -89,7 +89,7 @@ A typical safe change flow is: `POST /api/v1/dhcp/preview` → review the diff/c
 ## Quality checks
 
 ```bash
-make test              # all 105 tests (unit + integration + security + packaging)
+make test              # all 123 tests (unit + integration + security + packaging)
 make test-unit
 make test-integration
 make test-security

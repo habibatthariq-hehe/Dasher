@@ -176,3 +176,58 @@ class PathTraversalSecurityTest(unittest.TestCase):
         from backend.app.agent.operations.bind9 import _zone_path
         with self.assertRaises(ValueError):
             _zone_path(agent_settings, "../../etc/passwd")
+
+
+class ApiTokenSecurityTest(SecurityTestBase):
+    def setUp(self):
+        self.session.cookies.clear()
+        response = self.session.post(
+            "/api/v1/auth/login", json={"username": "admin", "password": "AdminPass123"}
+        )
+        self.assertEqual(response.status_code, 200)
+
+    def create_token(self, scopes):
+        csrf = self.session.cookies.get("dasher_csrf")
+        response = self.session.post(
+            "/api/v1/auth/tokens",
+            json={"name": "automation", "scopes": scopes},
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        return response.json()
+
+    def test_scoped_token_enforced(self):
+        created = self.create_token(["read"])
+        client = TestClient(main_module.app)
+        headers = {"Authorization": f"Bearer {created['token']}"}
+        self.assertEqual(client.get("/api/v1/auth/me", headers=headers).status_code, 200)
+        write = client.post("/api/v1/dhcp/preview", json={"subnet": "10.77.0.0/24"}, headers=headers)
+        self.assertEqual(write.status_code, 403)
+
+    def test_revoked_token_and_session_bearer_rejected(self):
+        created = self.create_token(["read", "write"])
+        token_id = created["id"]
+        csrf = self.session.cookies.get("dasher_csrf")
+        revoked = self.session.delete(f"/api/v1/auth/tokens/{token_id}", headers={"X-CSRF-Token": csrf})
+        self.assertEqual(revoked.status_code, 200)
+        client = TestClient(main_module.app)
+        self.assertEqual(
+            client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {created['token']}"}).status_code,
+            401,
+        )
+        session = TestClient(main_module.app)
+        session.post("/api/v1/auth/login", json={"username": "admin", "password": "AdminPass123"})
+        leaked = session.cookies.get("dasher_session")
+        self.assertEqual(
+            client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {leaked}"}).status_code,
+            401,
+        )
+
+    def test_secret_settings_key_rejected(self):
+        csrf = self.session.cookies.get("dasher_csrf")
+        response = self.session.patch(
+            "/api/v1/settings",
+            json={"key": "api_password", "value": {"value": "x"}},
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(response.status_code, 422)

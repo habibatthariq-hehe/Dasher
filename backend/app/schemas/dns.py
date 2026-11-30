@@ -26,6 +26,7 @@ class RecordUpdate(BaseModel):
 class ZoneApply(BaseModel):
     zone: str
     candidate_id: str
+    dry_run: bool = False
 
 
 class Candidate(BaseModel):

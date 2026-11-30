@@ -1,16 +1,19 @@
 import hashlib
 import hmac
+import json
 import logging
+import logging.handlers
+import os
 import secrets
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session as ORMSession
 
 from ..core.config import settings
 from ..core.database import get_db
-from ..models import AuditLog, User
+from ..models import ApiToken, AuditLog, User
 from ..models import Session as SessionModel
 
 logger = logging.getLogger(__name__)
@@ -150,19 +153,67 @@ def clear_auth_cookies(response: Response) -> None:
     response.delete_cookie(settings.csrf_cookie, path="/")
 
 
-def get_request_token(request: Request) -> str | None:
+def get_bearer_token(request: Request) -> str | None:
     authorization = request.headers.get("Authorization", "")
     if authorization.lower().startswith("bearer "):
         return authorization[7:].strip()
+    return None
+
+
+def get_request_token(request: Request) -> str | None:
     return request.cookies.get(settings.session_cookie)
 
 
+def issue_api_token(db: ORMSession, user_id, name: str, scopes: list[str], days: int):
+    token = secrets.token_urlsafe(settings.token_bytes)
+    record = ApiToken(
+        user_id=user_id,
+        name=name,
+        token_hash=hash_token(token),
+        scopes=list(scopes),
+        expires_at=utcnow() + timedelta(days=days),
+    )
+    db.add(record)
+    db.commit()
+    db.refresh(record)
+    return token, record
+
+
+def list_api_tokens(db: ORMSession, user_id) -> list[ApiToken]:
+    return db.query(ApiToken).filter(ApiToken.user_id == user_id).order_by(ApiToken.created_at.desc()).all()
+
+
+def revoke_api_token(db: ORMSession, user_id, token_id) -> bool:
+    record = db.query(ApiToken).filter(ApiToken.id == token_id, ApiToken.user_id == user_id).first()
+    if record is None:
+        return False
+    record.revoked = True
+    db.commit()
+    return True
+
+
 def get_current_user(request: Request, db: ORMSession = Depends(get_db)) -> User:
-    token = get_request_token(request)
-    if not token:
+    bearer = get_bearer_token(request)
+    if bearer:
+        token = db.query(ApiToken).filter(ApiToken.token_hash == hash_token(bearer)).first()
+        if token is None or token.revoked or token.expires_at <= utcnow():
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired API token")
+        scopes = set(token.scopes)
+        needed = "write" if request.method in {"POST", "PUT", "PATCH", "DELETE"} else "read"
+        if "admin" not in scopes and needed not in scopes:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="API token scope is insufficient")
+        user = db.query(User).filter(User.id == token.user_id).first()
+        if user is None or not user.is_active:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Inactive user")
+        request.state.api_scopes = sorted(scopes)
+        request.state.api_token_id = str(token.id)
+        return user
+
+    session_token = get_request_token(request)
+    if not session_token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
     record = db.query(SessionModel).filter(
-        SessionModel.token_hash == hash_token(token)
+        SessionModel.token_hash == hash_token(session_token)
     ).first()
     if record is None or record.expires_at <= utcnow():
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
@@ -188,15 +239,28 @@ def record_audit(
     request: Request | None = None,
     user_id=None,
 ) -> None:
+    ip_address = request.client.host if request is not None and request.client else None
+    user_agent = request.headers.get("user-agent", "")[:512] if request is not None else None
     db.add(AuditLog(
         user_id=user_id,
         action=action,
         resource=resource,
         result=result,
-        ip_address=request.client.host if request is not None and request.client else None,
-        user_agent=(request.headers.get("user-agent", "")[:512] if request is not None else None),
+        ip_address=ip_address,
+        user_agent=user_agent,
     ))
     db.commit()
+    audit_logger = _file_audit_logger()
+    if audit_logger is not None:
+        audit_logger.info(json.dumps({
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "user_id": str(user_id) if user_id else None,
+            "action": action,
+            "resource": resource,
+            "result": result,
+            "ip_address": ip_address,
+            "user_agent": user_agent,
+        }, separators=(",", ":")))
 
 
 class RateLimiter:
@@ -224,3 +288,21 @@ class RateLimiter:
 
 
 login_limiter = RateLimiter(settings.login_rate_limit, settings.login_window_seconds)
+
+_audit_logger: logging.Logger | None = None
+
+
+def _file_audit_logger() -> logging.Logger | None:
+    global _audit_logger
+    path = os.getenv("DASHER_AUDIT_FILE")
+    if not path:
+        return None
+    if _audit_logger is None:
+        handler = logging.handlers.RotatingFileHandler(path, maxBytes=10_000_000, backupCount=5)
+        handler.setFormatter(logging.Formatter("%(message)s"))
+        configured = logging.getLogger("dasher.audit")
+        configured.setLevel(logging.INFO)
+        configured.addHandler(handler)
+        configured.propagate = False
+        _audit_logger = configured
+    return _audit_logger

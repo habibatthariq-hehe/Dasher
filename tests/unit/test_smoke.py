@@ -59,10 +59,37 @@ class BackendSmokeTest(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
 
+    def test_metrics_and_audit_logs(self):
+        metrics = self.client.get("/metrics")
+        self.assertEqual(metrics.status_code, 200)
+        self.assertIn("dasher_cpu_percent", metrics.text)
+
+        logs = self.client.get("/api/v1/audit/logs?limit=1&offset=0")
+        self.assertEqual(logs.status_code, 200)
+        self.assertEqual(logs.json()["limit"], 1)
+        self.assertLessEqual(len(logs.json()["logs"]), 1)
+
     def test_monitoring_after_auth(self):
         response = self.client.get("/api/v1/system/monitor/memory")
         self.assertEqual(response.status_code, 200)
         self.assertGreater(response.json()["total_bytes"], 0)
+
+    def test_update_record_uses_zone_query_param(self):
+        from unittest.mock import patch
+
+        import backend.app.api.v1.router as router
+
+        with patch.object(router, "_agent_call", return_value={"candidate_id": "c"}) as mocked:
+            response = self.client.put(
+                "/api/v1/dns/records/www?zone=example.com",
+                json={"name": "ignored", "record_type": "A", "value": "192.0.2.30", "ttl": 300},
+                headers={"X-CSRF-Token": self.client.cookies.get("dasher_csrf")},
+            )
+        self.assertEqual(response.status_code, 200)
+        parameters = mocked.call_args.args[1]
+        self.assertEqual(parameters["zone"], "example.com")
+        self.assertEqual(parameters["name"], "www")
+        self.assertEqual(parameters["action"], "update")
 
 
 if __name__ == "__main__":
