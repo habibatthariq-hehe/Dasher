@@ -23,7 +23,7 @@ Section: net
 Priority: optional
 Architecture: {ARCH}
 Maintainer: Dasher Manager Contributors <maintainers@dasher-manager.invalid>
-Depends: python3, python3-fastapi, python3-sqlalchemy, python3-alembic, python3-argon2, adduser
+Depends: python3, python3-venv, python3-pip, adduser
 Description: web-based Linux server administration platform
  Dasher Manager provides a centralized web interface for monitoring a Linux
  server and managing DHCP (Kea and legacy ISC) and BIND9 DNS configuration.
@@ -69,6 +69,7 @@ def stage(root: Path) -> Path:
     mappings = [
         (ROOT / "backend" / "app", root / "usr/lib/dasher-manager/backend/app", False),
         (ROOT / "backend" / "alembic.ini", root / "usr/lib/dasher-manager/backend/alembic.ini", False),
+        (ROOT / "backend" / "requirements.txt", root / "usr/lib/dasher-manager/backend/requirements.txt", False),
         (ROOT / "backend" / "migrations", root / "usr/lib/dasher-manager/backend/migrations", False),
         (ROOT / "frontend" / "dist", root / "usr/lib/dasher-manager/frontend", True),
         (ROOT / "packaging" / "systemd", root / "lib/systemd/system", False),

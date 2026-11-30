@@ -210,7 +210,7 @@ See `docs/RUNNING_ON_DEBIAN.md` for the complete walkthrough.
 ## Known notes / remaining work
 
 - All milestones M1–M12 and the post-MVP P1/P2 items are implemented; current work is uncommitted.
-- Remaining: a Debian 12 VM check (install, remove and purge were verified on Debian 13; no Debian 12 VM was available).
+- Debian 12 and 13 are both verified with the current package: install, services, health and API smoke tests pass on each. The package provisions its Python dependencies in a bundled venv so older distro-pinned Pydantic/SQLAlchemy versions are not used.
 - Non-blocking: Vite warns about a ~651 KB JS chunk (Recharts); `datetime.utcnow()` deprecation warnings; Kea config rewrites drop comments (values are preserved), making the first structured diff large.
 - The VM sudo password was passed on the command line for Ansible; rotate it if the VM is anyone else's.
 - See `REMAINING_WORK_PLAN.md` for the post-MVP improvement backlog (diff previews, further adapter depth, observability, platform extensions).

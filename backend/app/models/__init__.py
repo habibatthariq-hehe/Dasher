@@ -1,9 +1,10 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, Column, DateTime, String, Uuid
+from sqlalchemy import JSON, Boolean, Column, DateTime, String
 
 from ..core.database import Base
+from ..core.sqltypes import Uuid
 
 
 def _id():

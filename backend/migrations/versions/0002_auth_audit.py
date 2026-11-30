@@ -17,7 +17,7 @@ def upgrade():
             batch.add_column(sa.Column("user_agent", sa.String(512), nullable=True))
         user_id = next(column for column in sa.inspect(bind).get_columns("audit_logs") if column["name"] == "user_id")
         if not user_id["nullable"]:
-            batch.alter_column("user_id", existing_type=sa.Uuid(), nullable=True)
+            batch.alter_column("user_id", existing_type=sa.CHAR(32), nullable=True)
 
 
 def downgrade():

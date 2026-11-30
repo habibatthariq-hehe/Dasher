@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 
 DB_PATH = Path(tempfile.gettempdir()) / "dasher-unittest.db"
@@ -25,6 +26,15 @@ class BackendSmokeTest(unittest.TestCase):
         reset_engine()
         init_database()
         cls.client = TestClient(app)
+
+    def test_uuid_type_roundtrip(self):
+        from backend.app.core.sqltypes import Uuid
+
+        identifier = uuid.uuid4()
+        column = Uuid()
+        stored = column.process_bind_param(identifier, None)
+        self.assertEqual(stored, identifier.hex)
+        self.assertEqual(column.process_result_value(stored, None), identifier)
 
     def test_health(self):
         response = self.client.get("/health")

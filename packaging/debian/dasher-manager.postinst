@@ -14,8 +14,15 @@ case "$1" in
     install -d -o dasher -g dasher -m 0750 /var/log/dasher-manager
     install -d -o dasher -g dasher -m 0750 /run/dasher-manager
 
+    venv_dir=$source_dir/venv
+    if [ -f "$source_dir/backend/requirements.txt" ]; then
+      python3 -m venv "$venv_dir" || echo "dasher-manager: virtualenv creation failed" >&2
+      "$venv_dir/bin/pip" install --no-cache-dir -r "$source_dir/backend/requirements.txt" || \
+        echo "dasher-manager: dependency installation failed; inspect logs" >&2
+    fi
+
     if [ -f "$source_dir/backend/alembic.ini" ]; then
-      su -s /bin/sh dasher -c "cd $source_dir/backend && DASHER_DB_PATH=$data_dir/Dasher.db python3 -m alembic upgrade head" || \
+      su -s /bin/sh dasher -c "cd $source_dir/backend && DASHER_DB_PATH=$data_dir/Dasher.db $venv_dir/bin/python -m alembic upgrade head" || \
         echo "dasher-manager: migration failed; inspect logs" >&2
     fi
 

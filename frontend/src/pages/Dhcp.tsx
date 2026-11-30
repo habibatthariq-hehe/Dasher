@@ -9,8 +9,9 @@ type Family = 4 | 6;
 
 export default function DhcpPage() {
   const queryClient = useQueryClient();
+  const DEFAULT_SUBNET: Record<Family, string> = { 4: '192.168.50.0/24', 6: '2001:db8:50::/64' };
   const [family, setFamily] = useState<Family>(4);
-  const [subnet, setSubnet] = useState(family === 4 ? '192.168.50.0/24' : '2001:db8:50::/64');
+  const [subnet, setSubnet] = useState(DEFAULT_SUBNET[4]);
   const [pool, setPool] = useState('');
   const [routers, setRouters] = useState('');
   const [preview, setPreview] = useState<DhcpPreview | null>(null);
@@ -57,7 +58,7 @@ export default function DhcpPage() {
 
   const changeFamily = (next: Family) => {
     setFamily(next);
-    setSubnet(next === 4 ? '192.168.50.0/24' : '2001:db8:50::/64');
+    setSubnet(DEFAULT_SUBNET[next]);
     setPreview(null);
     setShowFull(false);
   };

@@ -3,15 +3,16 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Loading } from './components/Status';
 import { useAuth } from './hooks/useAuth';
 import PageLayout from './layouts/PageLayout';
-import BootstrapPage from './pages/Bootstrap';
+
+const BootstrapPage = lazy(() => import('./pages/Bootstrap'));
 const DashboardPage = lazy(() => import('./pages/Dashboard'));
-import DhcpPage from './pages/Dhcp';
-import DnsPage from './pages/Dns';
-import LoginPage from './pages/Login';
-import NetworkPage from './pages/Network';
-import NotFoundPage from './pages/NotFound';
-import OperationsPage from './pages/Operations';
-import SystemPage from './pages/System';
+const DhcpPage = lazy(() => import('./pages/Dhcp'));
+const DnsPage = lazy(() => import('./pages/Dns'));
+const LoginPage = lazy(() => import('./pages/Login'));
+const NetworkPage = lazy(() => import('./pages/Network'));
+const NotFoundPage = lazy(() => import('./pages/NotFound'));
+const OperationsPage = lazy(() => import('./pages/Operations'));
+const SystemPage = lazy(() => import('./pages/System'));
 
 function ProtectedRoute({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();

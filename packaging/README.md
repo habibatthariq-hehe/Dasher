@@ -49,8 +49,11 @@ validates the complete package tree under `dist-deb/tree` for inspection, and
 ## Lifecycle behaviour
 
 - **Install:** creates the `dasher` system user/group, directories with correct
-  ownership, runs Alembic migrations (`python3 -m alembic` with
-  `DASHER_DB_PATH=/var/lib/dasher-manager/Dasher.db`), enables and starts both services.
+  ownership, creates `/usr/lib/dasher-manager/venv` and installs the pinned
+  backend requirements there, runs Alembic migrations from that venv
+  (`DASHER_DB_PATH=/var/lib/dasher-manager/Dasher.db`), then enables and starts
+  both services. The venv avoids depending on distro-pinned Pydantic/SQLAlchemy
+  versions (Debian 12 ships older releases).
   The agent unit tolerates absent optional config directories (`/etc/kea`,
   `/etc/dhcp`, `/etc/bind`) so it starts on hosts without those services installed.
   The agent keeps `NoNewPrivileges` disabled and allows `AF_NETLINK` because Kea's

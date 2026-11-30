@@ -1,12 +1,19 @@
 from sqlalchemy import create_engine
-from sqlalchemy.orm import DeclarativeBase, sessionmaker
 from sqlalchemy.orm import Session as ORMSession
+from sqlalchemy.orm import sessionmaker
 
 from . import config as config_module
 
+try:
+    from sqlalchemy.orm import DeclarativeBase
+except ImportError:
+    from sqlalchemy.orm import declarative_base
 
-class Base(DeclarativeBase):
-    pass
+    Base = declarative_base()
+else:
+
+    class Base(DeclarativeBase):
+        pass
 
 
 _engine = None

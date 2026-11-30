@@ -8,19 +8,10 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import type { ReactNode } from 'react';
+import { Card } from '../components/Ui';
 import { ErrorState, Loading } from '../components/Status';
 import { api } from '../services/api';
 import { formatBytes, formatPercent } from '../utils/format';
-
-function Card({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-      <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-slate-400">{title}</h2>
-      {children}
-    </section>
-  );
-}
 
 function UsageBar({ label, used, total, percent }: { label: string; used: number; total: number; percent: number }) {
   return (

@@ -14,8 +14,8 @@ def upgrade():
     if "api_tokens" not in tables:
         op.create_table(
             "api_tokens",
-            sa.Column("id", sa.Uuid(), primary_key=True),
-            sa.Column("user_id", sa.Uuid(), nullable=False),
+            sa.Column("id", sa.CHAR(32), primary_key=True),
+            sa.Column("user_id", sa.CHAR(32), nullable=False),
             sa.Column("name", sa.String(), nullable=False),
             sa.Column("token_hash", sa.String(), unique=True, nullable=False),
             sa.Column("scopes", sa.JSON(), nullable=False),

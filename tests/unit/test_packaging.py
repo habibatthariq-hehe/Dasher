@@ -11,7 +11,9 @@ class PackagingTest(unittest.TestCase):
         for name in ("control", "rules", "changelog", "conffiles", "dasher-manager.install",
                      "dasher-manager.postinst", "dasher-manager.prerm", "dasher-manager.postrm"):
             self.assertTrue((debian / name).is_file(), f"missing {name}")
-        self.assertIn("Package: dasher-manager", (debian / "control").read_text())
+        control = (debian / "control").read_text()
+        self.assertIn("Package: dasher-manager", control)
+        self.assertIn("python3-venv", control)
 
     def test_maintainer_scripts_lifecycle(self):
         debian = ROOT / "packaging" / "debian"
@@ -19,7 +21,7 @@ class PackagingTest(unittest.TestCase):
         prerm = (debian / "dasher-manager.prerm").read_text()
         postrm = (debian / "dasher-manager.postrm").read_text()
         self.assertIn("adduser --system", postinst)
-        self.assertIn("python3 -m alembic upgrade head", postinst)
+        self.assertIn("$venv_dir/bin/python -m alembic upgrade head", postinst)
         self.assertIn("DASHER_DB_PATH=", postinst)
         self.assertIn("systemctl stop", prerm)
         self.assertIn("purge", postrm)
@@ -43,6 +45,8 @@ class PackagingTest(unittest.TestCase):
         self.assertIn("User=root", agent)
         self.assertIn("ProtectSystem=strict", agent)
         self.assertIn("Environment=DASHER_AGENT_SOCKET", agent)
+        self.assertIn("/usr/lib/dasher-manager/venv/bin/python", backend)
+        self.assertIn("/usr/lib/dasher-manager/venv/bin/python", agent)
 
     def test_optional_readwrite_paths_tolerate_missing_dirs(self):
         agent = (ROOT / "packaging" / "systemd" / "dasher-agent.service").read_text()

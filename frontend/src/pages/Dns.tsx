@@ -11,6 +11,7 @@ export default function DnsPage() {
   const [name, setName] = useState('www');
   const [recordType, setRecordType] = useState('A');
   const [value, setValue] = useState('');
+  const [action, setAction] = useState<'add' | 'update'>('add');
   const [network, setNetwork] = useState('10.20.0.0/24');
   const [preview, setPreview] = useState<DnsPreview | null>(null);
   const [showFull, setShowFull] = useState(false);
@@ -33,7 +34,7 @@ export default function DnsPage() {
   });
 
   const previewMutation = useMutation({
-    mutationFn: () => api.dnsPreviewRecord(zone, { name, record_type: recordType, value, action: 'add' }),
+    mutationFn: () => api.dnsPreviewRecord(zone, { name, record_type: recordType, value, action }),
     onSuccess: (result) => {
       setPreview(result);
       setShowFull(false);
@@ -63,15 +64,14 @@ export default function DnsPage() {
   });
 
   const deleteMutation = useMutation({
-    mutationFn: () => {
-      const target = deleteTarget!;
+    mutationFn: (target: NonNullable<typeof deleteTarget>) => {
       if (target.type === 'zone') return api.dnsDeleteZone(target.zone, deleteToken);
       return api.dnsDeleteRecord(target.zone, target.record.name, target.record.type, deleteToken);
     },
-    onSuccess: () => {
+    onSuccess: (_data, target) => {
       setDeleteTarget(null);
       setDeleteToken('');
-      if (deleteTarget?.type === 'zone') { setZone(''); }
+      if (target.type === 'zone') { setZone(''); }
       queryClient.invalidateQueries({ queryKey: ['dns-zones'] });
       queryClient.invalidateQueries({ queryKey: ['dns-zone'] });
       queryClient.invalidateQueries({ queryKey: ['operations'] });
@@ -130,6 +130,12 @@ export default function DnsPage() {
                 {['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'PTR'].map((type) => (
                   <option key={type}>{type}</option>
                 ))}
+              </select>
+            </Field>
+            <Field label="Action">
+              <select className={inputClass} value={action} onChange={(event) => setAction(event.target.value as 'add' | 'update')}>
+                <option value="add">Add</option>
+                <option value="update">Update</option>
               </select>
             </Field>
             <Field label="Value">
@@ -244,7 +250,7 @@ export default function DnsPage() {
               <button
                 type="button"
                 disabled={deleteMutation.isPending || !deleteToken}
-                onClick={() => deleteMutation.mutate()}
+                onClick={() => deleteMutation.mutate(deleteTarget!)}
                 className="rounded-md bg-rose-600 px-4 py-2 text-sm font-medium text-white hover:bg-rose-500 disabled:opacity-60"
               >
                 {deleteMutation.isPending ? 'Deleting…' : 'Delete'}

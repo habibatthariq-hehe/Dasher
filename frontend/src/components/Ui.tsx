@@ -34,11 +34,12 @@ export const inputClass =
   'w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-500';
 
 export function StateBadge({ state }: { state: string }) {
-  const color = state === 'SUCCEEDED' || state === 'ROLLED_BACK'
-    ? 'bg-emerald-900/60 text-emerald-300'
-    : state === 'RECOVERY_REQUIRED' || state === 'ROLLED_BACK'
-      ? 'bg-rose-900/60 text-rose-300'
-      : 'bg-slate-800 text-slate-300';
+  const color =
+    state === 'SUCCEEDED'
+      ? 'bg-emerald-900/60 text-emerald-300'
+      : state === 'RECOVERY_REQUIRED' || state === 'ROLLED_BACK'
+        ? 'bg-rose-900/60 text-rose-300'
+        : 'bg-slate-800 text-slate-300';
   return <span className={`rounded-full px-2 py-1 text-xs font-medium ${color}`}>{state}</span>;
 }
 

@@ -155,5 +155,5 @@ export const api = {
   operations: () => request<{ operations: OperationRecord[] }>('/operations'),
   operation: (id: string) => request<OperationRecord>(`/operations/${encodeURIComponent(id)}`),
   rollback: (backupId: string) =>
-    request<{ rolled_back: boolean }>(`/operations/${encodeURIComponent(backupId)}/rollback?backup_id=${encodeURIComponent(backupId)}`, { method: 'POST' }),
+    request<{ rolled_back: boolean }>(`/operations/${encodeURIComponent(backupId)}/rollback`, { method: 'POST' }),
 };
