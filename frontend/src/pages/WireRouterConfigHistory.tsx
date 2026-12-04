@@ -1,0 +1,71 @@
+import { useQuery } from '@tanstack/react-query';
+import { Card } from '../components/Ui';
+import { api } from '../services/api';
+import { ErrorState as WRErrorState, LoadingState as WRLoadingState } from '../components/WireRouter';
+
+export default function WireRouterConfigHistoryPage() {
+  const { data, isPending, error } = useQuery({
+    queryKey: ['wirerouter-config-history'],
+    queryFn: api.wirerouterConfigHistory,
+  });
+
+  if (isPending) return <WRLoadingState label="Loading configuration history…" />;
+  if (error instanceof Error) return <WRErrorState message={error.message} />;
+
+  const revisions = data?.revisions ?? [];
+
+  return (
+    <div className="space-y-6">
+      <header>
+        <h1 className="text-2xl font-semibold text-white">Configuration History</h1>
+        <p className="mt-1 text-sm text-slate-400">Revision list, configuration diffs, and rollback actions.</p>
+      </header>
+
+      <Card title="Revisions" subtitle={`${revisions.length} revision${revisions.length !== 1 ? 's' : ''}`}>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="text-xs uppercase text-slate-500">
+              <tr>
+                <th className="pb-3">Revision</th>
+                <th className="pb-3">Core</th>
+                <th className="pb-3">Operator</th>
+                <th className="pb-3">Timestamp</th>
+                <th className="pb-3">Result</th>
+              </tr>
+            </thead>
+            <tbody>
+              {revisions.length ? (
+                revisions.map((rev) => (
+                  <tr key={rev.revision_id} className="border-t border-slate-800">
+                    <td className="py-2 pr-4 text-slate-200 font-mono text-xs truncate">{rev.revision_id}</td>
+                    <td className="py-2 pr-4 text-slate-400 font-mono text-xs truncate">{rev.core_id ?? 'global'}</td>
+                    <td className="py-2 pr-4 text-slate-400">{rev.operator ?? 'system'}</td>
+                    <td className="py-2 pr-4 text-slate-400 font-mono text-xs">{rev.timestamp}</td>
+                    <td className="py-2 pr-4 text-slate-400">
+                      <span
+                        className={`text-xs font-medium ${
+                          rev.apply_result === 'success' ? 'text-emerald-400' : rev.apply_result === 'failed' ? 'text-rose-400' : 'text-amber-400'
+                        }`}
+                      >
+                        {rev.apply_result}
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={5} className="py-4 text-slate-500 text-center">
+                    No configuration revisions recorded.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        <p className="mt-3 text-xs text-slate-500">
+          Secrets are always redacted from configuration diffs and revision summaries.
+        </p>
+      </Card>
+    </div>
+  );
+}

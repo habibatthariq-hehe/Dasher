@@ -1,10 +1,17 @@
 import type {
+  ApiTokenCreated,
+  ApiTokenRecord,
+  AuditLogRecord,
   CpuMetrics,
+  DhcpApplyResult,
   DhcpConflictResult,
-  DhcpLease,
+  DhcpLeasePage,
   DhcpPreview,
+  DhcpReservation,
   DhcpStatus,
   DhcpSubnet,
+  IscPreview,
+  PrefixDelegation,
   DnsPreview,
   DnsRecord,
   DnsStatus,
@@ -20,9 +27,20 @@ import type {
   ResourceSummary,
   Route,
   ServiceStatus,
+  SessionOut,
+  SettingsRecord,
   SubnetCalculation,
   UptimeMetrics,
   User,
+  WireRouterCore,
+  WireRouterDashboardSummary,
+  WireRouterFailover,
+  WireRouterInterface,
+  WireRouterPeer,
+  WireRouterRoute,
+  WireRouterTopology,
+  WireRouterTunnel,
+  WireRouterConfigRevision,
 } from '../types';
 
 const API_BASE = '/api/v1';
@@ -109,6 +127,35 @@ export const api = {
     }),
   me: () => request<User>('/auth/me'),
   logout: () => request<{ status: string }>('/auth/logout', { method: 'POST' }),
+  users: () => request<User[]>('/auth/users'),
+  createUser: (data: { username: string; password: string; role: string }) =>
+    request<User>(`/auth/users?role=${encodeURIComponent(data.role)}`, {
+      method: 'POST',
+      body: JSON.stringify({ username: data.username, password: data.password }),
+    }),
+  sessions: () => request<SessionOut[]>('/auth/sessions'),
+  revokeSession: (id: string) =>
+    request<{ id: string; revoked: boolean }>(`/auth/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<{ status: string }>('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+    }),
+  tokens: () => request<ApiTokenRecord[]>('/auth/tokens'),
+  createToken: (data: { name: string; scopes: string[]; days: number }) =>
+    request<ApiTokenCreated>('/auth/tokens', { method: 'POST', body: JSON.stringify(data) }),
+  revokeToken: (id: string) =>
+    request<{ id: string; revoked: boolean }>(`/auth/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  auditLogs: (limit = 50, offset = 0, action = '') =>
+    request<{ total: number; limit: number; offset: number; logs: AuditLogRecord[] }>(
+      `/audit/logs?limit=${limit}&offset=${offset}${action ? `&action=${encodeURIComponent(action)}` : ''}`,
+    ),
+  settings: () => request<{ settings: SettingsRecord[] }>('/settings'),
+  updateSetting: (key: string, value: Record<string, unknown>) =>
+    request<{ key: string; value: Record<string, unknown> }>('/settings', {
+      method: 'PATCH',
+      body: JSON.stringify({ key, value }),
+    }),
   overview: () => request<Overview>('/system/overview'),
   resources: () => request<ResourceSummary>('/system/resources'),
   cpu: () => request<CpuMetrics>('/system/monitor/cpu'),
@@ -125,14 +172,41 @@ export const api = {
   dhcpSubnets: (family: number) => request<{ subnets: DhcpSubnet[] }>(`/dhcp/subnets?family=${family}`),
   dhcpCalculate: (subnet: string, family?: number) =>
     request<SubnetCalculation>(`/dhcp/subnets/calculate?subnet=${encodeURIComponent(subnet)}${family ? `&family=${family}` : ''}`),
-  dhcpPreview: (data: { subnet: string; family: number; pool?: string; routers?: string[]; dns_servers?: string[]; domain_name?: string }) =>
-    request<DhcpPreview>('/dhcp/preview', { method: 'POST', body: JSON.stringify(data) }),
-  dhcpApply: (data: { subnet: string; family: number; candidate_id: string }) =>
-    request<{ applied: boolean; backup_id?: string; operation_id?: string }>('/dhcp/apply', { method: 'POST', body: JSON.stringify(data) }),
-  dhcpLeases: (family: number) => request<{ leases: DhcpLease[] }>(`/dhcp/leases?family=${family}`),
+  dhcpUpdateSubnet: (identifier: string, family: number, subnet: string) =>
+    request<{ updated: boolean }>(`/dhcp/subnets/${encodeURIComponent(identifier)}?family=${family}`, {
+      method: 'PUT',
+      body: JSON.stringify({ subnet, family }),
+    }),
+  dhcpDeleteSubnet: (identifier: string, family: number) =>
+    request<{ deleted: boolean }>(`/dhcp/subnets/${encodeURIComponent(identifier)}?family=${family}`, { method: 'DELETE' }),
+  dhcpReservations: (family: number) => request<{ reservations: DhcpReservation[] }>(`/dhcp/reservations?family=${family}`),
+  dhcpAddReservation: (data: { subnet: string; family: number; ip_address: string; hw_address?: string; duid?: string }) =>
+    request<{ created: boolean }>('/dhcp/reservations', { method: 'POST', body: JSON.stringify(data) }),
+  dhcpPreview: (data: {
+    subnet: string;
+    family: number;
+    pool?: string;
+    routers?: string[];
+    dns_servers?: string[];
+    domain_name?: string;
+    prefix_delegation?: PrefixDelegation;
+  }) => request<DhcpPreview>('/dhcp/preview', { method: 'POST', body: JSON.stringify(data) }),
+  dhcpApply: (data: { subnet: string; family: number; candidate_id: string; dry_run?: boolean }) =>
+    request<DhcpApplyResult>('/dhcp/apply', { method: 'POST', body: JSON.stringify(data) }),
+  dhcpLeases: (family: number, limit = 50, offset = 0) =>
+    request<DhcpLeasePage>(`/dhcp/leases?family=${family}&limit=${limit}&offset=${offset}`),
   dhcpConflicts: () => request<DhcpConflictResult>('/dhcp/conflicts'),
   iscStatus: (family: number) => request<{ backend: string; config_path: string; end_of_life: boolean; read_only: boolean; warning: string }>(`/dhcp/isc/status?family=${family}`),
   iscSubnets: (family: number) => request<{ subnets: Array<{ subnet: string }> }>(`/dhcp/isc/subnets?family=${family}`),
+  iscCalculate: (subnet: string, family: number) =>
+    request<{ suggested_pool: string }>(`/dhcp/isc/calculate?subnet=${encodeURIComponent(subnet)}&family=${family}`),
+  iscPreview: (data: { subnet: string; family: number; pool?: string; routers?: string[] }) =>
+    request<IscPreview>('/dhcp/isc/preview', { method: 'POST', body: JSON.stringify(data) }),
+  iscApply: (candidateId: string, dryRun = false) =>
+    request<DhcpApplyResult>('/dhcp/isc/apply', {
+      method: 'POST',
+      body: JSON.stringify({ subnet: 'isc', family: 4, candidate_id: candidateId, dry_run: dryRun }),
+    }),
 
   dnsStatus: () => request<DnsStatus>('/dns/status'),
   dnsZones: () => request<{ zones: DnsZoneSummary[] }>('/dns/zones'),
@@ -156,4 +230,35 @@ export const api = {
   operation: (id: string) => request<OperationRecord>(`/operations/${encodeURIComponent(id)}`),
   rollback: (backupId: string) =>
     request<{ rolled_back: boolean }>(`/operations/${encodeURIComponent(backupId)}/rollback`, { method: 'POST' }),
+
+  // --- WireRouter (WireGuard) ---
+  // NOTE: No WireRouter/WireGuard backend endpoints exist yet.
+  // These are typed stubs pointing to planned /wirerouter/* routes.
+  // Calling them will throw ApiError until the backend implements the routes.
+  wirerouterDashboard: () =>
+    request<WireRouterDashboardSummary>('/wirerouter/dashboard'),
+  wirerouterCores: () =>
+    request<{ cores: WireRouterCore[] }>('/wirerouter/cores'),
+  wirerouterCore: (coreId: string) =>
+    request<WireRouterCore>(`/wirerouter/cores/${encodeURIComponent(coreId)}`),
+  wirerouterInterfaces: () =>
+    request<{ interfaces: WireRouterInterface[] }>('/wirerouter/interfaces'),
+  wirerouterInterface: (interfaceId: string) =>
+    request<WireRouterInterface>(`/wirerouter/interfaces/${encodeURIComponent(interfaceId)}`),
+  wirerouterTunnels: () =>
+    request<{ tunnels: WireRouterTunnel[] }>('/wirerouter/tunnels'),
+  wirerouterPeers: () =>
+    request<{ peers: WireRouterPeer[] }>('/wirerouter/peers'),
+  wirerouterRoutes: () =>
+    request<{ routes: WireRouterRoute[] }>('/wirerouter/routes'),
+  wirerouterTopology: () =>
+    request<WireRouterTopology>('/wirerouter/topology'),
+  wirerouterFailover: () =>
+    request<WireRouterFailover>('/wirerouter/failover'),
+  wirerouterConfigHistory: () =>
+    request<{ revisions: WireRouterConfigRevision[] }>('/wirerouter/config/history'),
+  wirerouterAudit: (limit = 50, offset = 0, action = '') =>
+    request<{ total: number; limit: number; offset: number; logs: AuditLogRecord[] }>(
+      `/wirerouter/audit?limit=${limit}&offset=${offset}${action ? `&action=${encodeURIComponent(action)}` : ''}`,
+    ),
 };

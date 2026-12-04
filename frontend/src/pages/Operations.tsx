@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Banner, Card, DiffBlock, StateBadge } from '../components/Ui';
+import { Banner, Card, DiffBlock, StateBadge, Button } from '../components/Ui';
 import { ErrorState, Loading } from '../components/Status';
 import { api } from '../services/api';
 import type { OperationRecord } from '../types';
@@ -45,17 +45,17 @@ export default function OperationsPage() {
             <ul className="space-y-2">
               {records.map((item) => (
                 <li key={item.operation_id}>
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost"
                     onClick={() => setSelected(item)}
-                    className={`w-full rounded-lg border p-3 text-left ${selected?.operation_id === item.operation_id ? 'border-indigo-500 bg-slate-800' : 'border-slate-800 bg-slate-950'}`}
+                    className={`w-full text-left rounded-md border p-3 ${selected?.operation_id === item.operation_id ? 'border-indigo-500 bg-slate-800' : 'border-slate-800 bg-slate-950'}`}
                   >
                     <div className="flex items-center justify-between gap-3">
                       <span className="font-mono text-xs text-slate-300">{item.config}</span>
                       <StateBadge state={item.state} />
                     </div>
-                    <div className="mt-2 text-xs text-slate-500">{item.operation_id} · {new Date(item.created_at).toLocaleString()}</div>
-                  </button>
+                    <div className="mt-2 text-xs text-slate-500 font-mono">{item.operation_id} · {new Date(item.created_at).toLocaleString()}</div>
+                  </Button>
                 </li>
               ))}
             </ul>
@@ -91,14 +91,13 @@ export default function OperationsPage() {
                 ))}
               </ol>
               {selected.backup_id && (
-                <button
-                  type="button"
+                <Button
+                  variant="danger"
                   disabled={rollback.isPending}
                   onClick={() => rollback.mutate(selected.backup_id!)}
-                  className="rounded-md border border-rose-700 px-4 py-2 text-sm text-rose-300 hover:bg-rose-950/40 disabled:opacity-60"
                 >
                   {rollback.isPending ? 'Rolling back…' : 'Roll back using this backup'}
-                </button>
+                </Button>
               )}
               {!selected.backup_id && <p className="text-xs text-slate-500">This operation has no associated backup.</p>}
             </div>

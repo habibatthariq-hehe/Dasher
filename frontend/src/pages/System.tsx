@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { Card } from '../components/Ui';
 import { ErrorState, Loading } from '../components/Status';
 import { api } from '../services/api';
 import { formatBytes, formatPercent } from '../utils/format';
@@ -27,29 +28,28 @@ export default function SystemPage() {
       </header>
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-          <p className="text-xs uppercase tracking-wide text-slate-500">Uptime</p>
-          <p className="mt-2 text-lg text-white">{uptime.data?.uptime}</p>
+        <div className="rounded-md border border-slate-800 bg-slate-900 p-5">
+          <p className="text-xs uppercase tracking-wide text-slate-400">Uptime</p>
+          <p className="mt-2 text-lg text-white font-mono">{uptime.data?.uptime}</p>
         </div>
-        <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-          <p className="text-xs uppercase tracking-wide text-slate-500">CPU</p>
-          <p className="mt-2 text-lg text-white">{formatPercent(cpu.data?.cpu_percent ?? 0)}</p>
+        <div className="rounded-md border border-slate-800 bg-slate-900 p-5">
+          <p className="text-xs uppercase tracking-wide text-slate-400">CPU</p>
+          <p className="mt-2 text-lg text-white font-mono">{formatPercent(cpu.data?.cpu_percent ?? 0)}</p>
           <p className="text-xs text-slate-500">{cpu.data?.cores} cores</p>
         </div>
-        <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-          <p className="text-xs uppercase tracking-wide text-slate-500">Memory</p>
-          <p className="mt-2 text-lg text-white">{formatPercent(memory.data?.used_percent ?? 0)}</p>
+        <div className="rounded-md border border-slate-800 bg-slate-900 p-5">
+          <p className="text-xs uppercase tracking-wide text-slate-400">Memory</p>
+          <p className="mt-2 text-lg text-white font-mono">{formatPercent(memory.data?.used_percent ?? 0)}</p>
           <p className="text-xs text-slate-500">{formatBytes(memory.data?.used_bytes ?? 0)} used</p>
         </div>
-        <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-          <p className="text-xs uppercase tracking-wide text-slate-500">Disk</p>
-          <p className="mt-2 text-lg text-white">{formatPercent(disk.data?.used_percent ?? 0)}</p>
+        <div className="rounded-md border border-slate-800 bg-slate-900 p-5">
+          <p className="text-xs uppercase tracking-wide text-slate-400">Disk</p>
+          <p className="mt-2 text-lg text-white font-mono">{formatPercent(disk.data?.used_percent ?? 0)}</p>
           <p className="text-xs text-slate-500">{formatBytes(disk.data?.total_bytes ?? 0)} total</p>
         </div>
       </section>
 
-      <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-        <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-slate-400">Services</h2>
+      <Card title="Services">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="text-xs uppercase text-slate-500">
@@ -74,10 +74,9 @@ export default function SystemPage() {
             </tbody>
           </table>
         </div>
-      </section>
+      </Card>
 
-      <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-        <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-slate-400">Filesystems</h2>
+      <Card title="Filesystems">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="text-xs uppercase text-slate-500">
@@ -94,7 +93,7 @@ export default function SystemPage() {
                   <td className="py-2 pr-4 text-slate-200">{partition.mountpoint}</td>
                   <td className="py-2 pr-4 text-slate-400">{partition.device}</td>
                   <td className="py-2 pr-4 text-slate-400">{partition.filesystem}</td>
-                  <td className="py-2 text-slate-400">
+                  <td className="py-2 text-slate-400 font-mono">
                     {formatBytes(partition.used_bytes)} / {formatBytes(partition.total_bytes)} (
                     {formatPercent(partition.used_percent)})
                   </td>
@@ -103,7 +102,7 @@ export default function SystemPage() {
             </tbody>
           </table>
         </div>
-      </section>
+      </Card>
     </div>
   );
 }

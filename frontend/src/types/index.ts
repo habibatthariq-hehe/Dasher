@@ -180,6 +180,26 @@ export interface DhcpPreview {
   calculation: SubnetCalculation;
   validation: { valid: boolean; message: string };
 }
+export interface IscPreview {
+  candidate_id: string;
+  preview: string;
+  diff?: ConfigDiff;
+  family: number;
+  end_of_life: boolean;
+  warning: string;
+  validation: { valid: boolean; message: string };
+}
+export interface PrefixDelegation {
+  prefix: string;
+  prefix_len?: string;
+  delegated_len?: string;
+}
+export interface DhcpReservation {
+  subnet: string;
+  'hw-address'?: string;
+  duid?: string;
+  'ip-address': string;
+}
 export interface DhcpStatus {
   backend: string;
   v4: { installed: boolean; config_path: string; state: string; active: boolean };
@@ -196,6 +216,21 @@ export interface DhcpConflictResult {
 export interface DhcpLease {
   address: string;
   hwaddr?: string;
+}
+export interface DhcpLeasePage {
+  leases: DhcpLease[];
+  total: number;
+  limit: number;
+  offset: number;
+  family: number;
+}
+export interface DhcpApplyResult {
+  applied: boolean;
+  dry_run?: boolean;
+  backup_id?: string;
+  operation_id?: string;
+  family?: number;
+  reload?: string;
 }
 
 // --- DNS ---
@@ -232,6 +267,38 @@ export interface DnsStatus {
   checkzone_available: boolean;
 }
 
+// --- Administration ---
+export interface SessionOut {
+  id: string;
+  expires_at: string;
+  created_at: string | null;
+}
+export interface ApiTokenRecord {
+  id: string;
+  name: string;
+  scopes: string[];
+  expires_at: string;
+  created_at: string | null;
+  revoked: boolean;
+}
+export interface ApiTokenCreated extends ApiTokenRecord {
+  token: string;
+}
+export interface AuditLogRecord {
+  id: string;
+  user_id: string | null;
+  action: string;
+  resource: string;
+  result: string;
+  ip_address: string | null;
+  user_agent: string | null;
+  created_at: string | null;
+}
+export interface SettingsRecord {
+  key: string;
+  value: Record<string, unknown>;
+}
+
 // --- Operations ---
 export interface OperationRecord {
   operation_id: string;
@@ -242,4 +309,168 @@ export interface OperationRecord {
   created_at: string;
   backup_id?: string;
   candidate_id?: string;
+}
+
+// --- WireRouter (WireGuard) ---
+
+export type WireRouterEndpointType =
+  | 'public_ipv4'
+  | 'nat_vps'
+  | 'ipv6'
+  | 'private';
+
+export type WireRouterCoreRole = 'primary' | 'secondary' | 'member';
+
+export type WireRouterInterfaceState = 'up' | 'down' | 'unknown';
+
+export type WireRouterTunnelState = 'active' | 'inactive' | 'pending';
+
+export type WireRouterPeerState = 'connected' | 'disconnected' | 'never_connected';
+
+export type WireRouterFailoverState = 'nominal' | 'failover' | 'degraded';
+
+export type WireRouterTopologyType = 'hub_spoke' | 'full_mesh' | 'custom';
+
+export interface WireRouterCore {
+  core_id: string;
+  name: string;
+  role: WireRouterCoreRole;
+  endpoint_type: WireRouterEndpointType;
+  endpoint_address: string | null;
+  endpoint_port: number | null;
+  provider: string | null;
+  location: string | null;
+  state: 'online' | 'offline' | 'unknown';
+  capabilities: string[];
+  last_seen: string | null;
+  cpu_percent?: number;
+  memory_percent?: number;
+  interfaces: WireRouterInterface[];
+  tunnels: WireRouterTunnel[];
+}
+
+export interface WireRouterInterface {
+  interface_id: string;
+  name: string;
+  core_id: string;
+  state: WireRouterInterfaceState;
+  listen_port: number;
+  address: string | null;
+  private_key_status: 'present' | 'absent'; // never expose the actual key
+  public_key: string | null;
+  mtu: number;
+  peer_count: number;
+  rx_bytes: number;
+  tx_bytes: number;
+  created_at: string;
+}
+
+export interface WireRouterTunnel {
+  tunnel_id: string;
+  name: string;
+  core_id: string;
+  state: WireRouterTunnelState;
+  local_interface: string;
+  remote_endpoint: string | null;
+  peers: WireRouterPeer[];
+  rx_bytes: number;
+  tx_bytes: number;
+  last_handshake: string | null;
+}
+
+export interface WireRouterPeer {
+  peer_id: string;
+  name: string;
+  tunnel_id: string;
+  public_key: string;
+  endpoint: string | null;
+  allowed_ips: string[];
+  persistent_keepalive: number | null;
+  state: WireRouterPeerState;
+  last_handshake: string | null;
+  rx_bytes: number;
+  tx_bytes: number;
+  routes: string[];
+}
+
+export interface WireRouterRoute {
+  route_id: string;
+  destination: string;
+  gateway: string | null;
+  interface: string;
+  core_id: string;
+  metric: number;
+  state: 'active' | 'inactive' | 'backup';
+  is_primary: boolean;
+}
+
+export interface WireRouterTopology {
+  topology_type: WireRouterTopologyType;
+  nodes: WireRouterTopologyNode[];
+  links: WireRouterTopologyLink[];
+}
+
+export interface WireRouterTopologyNode {
+  node_id: string;
+  label: string;
+  type: 'core' | 'site' | 'peer';
+  state: 'online' | 'offline' | 'degraded';
+  x: number;
+  y: number;
+  core_id?: string;
+}
+
+export interface WireRouterTopologyLink {
+  link_id: string;
+  source: string;
+  target: string;
+  state: 'up' | 'down' | 'degraded';
+  type: 'core_to_core' | 'site_to_core';
+}
+
+export interface WireRouterDashboardSummary {
+  total_cores: number;
+  online_cores: number;
+  offline_cores: number;
+  active_interfaces: number;
+  inactive_interfaces: number;
+  active_tunnels: number;
+  inactive_tunnels: number;
+  total_peers: number;
+  connected_peers: number;
+  dns_health: 'healthy' | 'degraded' | 'unhealthy';
+  routing_health: 'healthy' | 'degraded' | 'unhealthy';
+  inter_core_connectivity: 'healthy' | 'degraded' | 'unhealthy';
+  alerts: WireRouterAlert[];
+}
+
+export interface WireRouterAlert {
+  alert_id: string;
+  severity: 'critical' | 'warning' | 'info';
+  message: string;
+  core_id?: string;
+  created_at: string;
+}
+
+export interface WireRouterFailover {
+  state: WireRouterFailoverState;
+  primary_core: string | null;
+  secondary_core: string | null;
+  failover_history: Array<{
+    event_id: string;
+    from_core: string;
+    to_core: string;
+    reason: string;
+    at: string;
+  }>;
+}
+
+export interface WireRouterConfigRevision {
+  revision_id: string;
+  core_id?: string;
+  operator: string | null;
+  timestamp: string;
+  apply_result: 'success' | 'failed' | 'pending';
+  diff_summary: string;
+  secrets_redacted: boolean;
 }

@@ -4,11 +4,10 @@ import {
   BarChart,
   CartesianGrid,
   ResponsiveContainer,
-  Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
-import { Card } from '../components/Ui';
+import { Card, CustomTooltip } from '../components/Ui';
 import { ErrorState, Loading } from '../components/Status';
 import { api } from '../services/api';
 import { formatBytes, formatPercent } from '../utils/format';
@@ -20,14 +19,34 @@ function UsageBar({ label, used, total, percent }: { label: string; used: number
         <span className="text-slate-300">{label}</span>
         <span className="text-slate-400">{formatPercent(percent)}</span>
       </div>
-      <div className="h-2 overflow-hidden rounded-full bg-slate-800">
-        <div className="h-full bg-indigo-500" style={{ width: `${Math.min(Math.max(percent, 0), 100)}%` }} />
+      <div className="h-2 overflow-hidden rounded-md bg-slate-800">
+        <div className="h-full bg-indigo-600" style={{ width: `${Math.min(Math.max(percent, 0), 100)}%` }} />
       </div>
       <p className="text-xs text-slate-500">
         {formatBytes(used)} of {formatBytes(total)}
       </p>
     </div>
   );
+}
+
+function getHealthStatus(data: any): string {
+  const cpu = data.cpu.cpu_percent;
+  const mem = data.memory.used_percent;
+  const disk = data.disk.used_percent;
+  const worst = Math.max(cpu, mem, disk);
+  if (worst >= 90) return 'bg-rose-600';
+  if (worst >= 80) return 'bg-amber-600';
+  return 'bg-emerald-600';
+}
+
+function getHealthLabel(data: any): string {
+  const cpu = data.cpu.cpu_percent;
+  const mem = data.memory.used_percent;
+  const disk = data.disk.used_percent;
+  const worst = Math.max(cpu, mem, disk);
+  if (worst >= 90) return 'Unhealthy';
+  if (worst >= 80) return 'Degraded';
+  return 'Healthy';
 }
 
 export default function DashboardPage() {
@@ -57,8 +76,40 @@ export default function DashboardPage() {
         </p>
       </header>
 
+      <Card title="System Health" variant="primary">
+        <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2">
+            <span
+              className={`w-3 h-3 rounded-full ${getHealthStatus(data)}`}
+              aria-hidden="true"
+            />
+            <span className="font-semibold text-slate-200">{getHealthLabel(data)}</span>
+          </div>
+          <dl className="grid grid-cols-2 gap-4 text-sm">
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-slate-500">CPU</dt>
+              <dd className="text-slate-200 font-mono">{formatPercent(data.cpu.cpu_percent)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-slate-500">Memory</dt>
+              <dd className="text-slate-200 font-mono">{formatPercent(data.memory.used_percent)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-slate-500">Disk</dt>
+              <dd className="text-slate-200 font-mono">{formatPercent(data.disk.used_percent)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-slate-500">Services</dt>
+              <dd className="text-slate-200 font-mono">
+                {data.services.filter((s) => s.active === 'active').length} / {data.services.length} active
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </Card>
+
       <div className="grid gap-6 lg:grid-cols-3">
-        <Card title="CPU">
+        <Card title="CPU" variant="primary">
           <p className="mb-4 text-3xl font-semibold text-white">{formatPercent(data.cpu.cpu_percent)}</p>
           <p className="mb-4 text-xs text-slate-500">
             {data.cpu.cores} cores · load {data.cpu.load_average['1m']} / {data.cpu.load_average['5m']} /{' '}
@@ -70,8 +121,8 @@ export default function DashboardPage() {
                 <CartesianGrid stroke="#1e293b" vertical={false} />
                 <XAxis dataKey="name" stroke="#64748b" tick={{ fontSize: 10 }} />
                 <YAxis domain={[0, 100]} stroke="#64748b" tick={{ fontSize: 10 }} />
-                <Tooltip />
-                <Bar dataKey="percent" fill="#6366f1" />
+                <CustomTooltip />
+                <Bar dataKey="percent" fill="#4f46e5" />
               </BarChart>
             </ResponsiveContainer>
           </div>

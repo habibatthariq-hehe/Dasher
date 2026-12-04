@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Banner, Card, DiffBlock, Field, PreviewBlock, inputClass } from '../components/Ui';
+import { Banner, Card, DiffBlock, Field, PreviewBlock, inputClass, Button, IconButton } from '../components/Ui';
 import { ErrorState, Loading } from '../components/Status';
 import { api } from '../services/api';
 import type { DnsPreview, DnsRecord } from '../types';
@@ -42,7 +42,10 @@ export default function DnsPage() {
   });
 
   const applyMutation = useMutation({
-    mutationFn: () => api.dnsApply(zone, preview!.candidate_id),
+    mutationFn: () => {
+      if (!preview) throw new Error('No preview to apply');
+      return api.dnsApply(zone, preview.candidate_id);
+    },
     onSuccess: () => {
       setPreview(null);
       setShowFull(false);
@@ -55,9 +58,9 @@ export default function DnsPage() {
   const tokenQuery = useQuery({
     queryKey: ['adoption-token', deleteTarget],
     queryFn: () => {
-      if (deleteTarget?.type === 'zone') return api.dnsZoneAdoptionToken(deleteTarget.zone);
-      const target = deleteTarget! as { type: 'record'; zone: string; record: DnsRecord };
-      return api.dnsRecordAdoptionToken(target.zone, target.record.name, target.record.type);
+      if (!deleteTarget) throw new Error('No delete target');
+      if (deleteTarget.type === 'zone') return api.dnsZoneAdoptionToken(deleteTarget.zone);
+      return api.dnsRecordAdoptionToken(deleteTarget.zone, deleteTarget.record.name, deleteTarget.record.type);
     },
     enabled: Boolean(deleteTarget),
     retry: false,
@@ -99,21 +102,19 @@ export default function DnsPage() {
           <ul className="space-y-1 text-sm">
             {availableZones.map((item) => (
               <li key={item.name} className="flex items-center gap-1">
-                <button
-                  type="button"
+                <Button
+                  variant={activeZone === item.name ? 'primary' : 'ghost'}
                   onClick={() => { setZone(item.name); setPreview(null); setShowFull(false); }}
-                  className={`flex-1 rounded-md px-3 py-2 text-left ${activeZone === item.name ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:bg-slate-800'}`}
+                  className="w-full text-left px-3 py-2 text-sm"
                 >
                   {item.name}{!item.declared_in_named_conf && <span className="ml-2 text-xs opacity-70">(file only)</span>}
-                </button>
-                <button
-                  type="button"
-                  title="Delete zone"
+                </Button>
+                <IconButton
+                  icon={<span className="text-rose-400">×</span>}
+                  label="Delete zone"
                   onClick={() => { setDeleteTarget({ type: 'zone', zone: item.name }); setDeleteToken(''); }}
-                  className="rounded-md border border-rose-800 px-2 py-1.5 text-xs text-rose-400 hover:bg-rose-950/40"
-                >
-                  Delete
-                </button>
+                  className="text-rose-400 hover:bg-rose-950/40"
+                />
               </li>
             ))}
             {availableZones.length === 0 && <li className="text-slate-500">No zones found.</li>}
@@ -146,14 +147,14 @@ export default function DnsPage() {
                 placeholder={recordType === 'A' ? '192.0.2.10' : recordType === 'MX' ? '10 mail.example.com.' : 'value'}
               />
             </Field>
-            <button
-              type="button"
+            <Button
+              variant="primary"
               disabled={!activeZone || previewMutation.isPending}
               onClick={() => previewMutation.mutate()}
-              className="w-full rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
+              className="w-full"
             >
               {previewMutation.isPending ? 'Generating…' : 'Preview change'}
-            </button>
+            </Button>
             {previewMutation.error instanceof Error && <Banner tone="error">{previewMutation.error.message}</Banner>}
           </div>
         </Card>
@@ -162,7 +163,7 @@ export default function DnsPage() {
           <Field label="Network (CIDR)">
             <input className={inputClass} value={network} onChange={(event) => setNetwork(event.target.value)} />
           </Field>
-          {reverse.data && <p className="mt-3 rounded-lg bg-slate-950 p-3 font-mono text-sm text-emerald-300">{reverse.data.reverse_zone}</p>}
+          {reverse.data && <p className="mt-3 rounded-md bg-slate-950 p-3 font-mono text-sm text-emerald-300">{reverse.data.reverse_zone}</p>}
           {reverse.error instanceof Error && <div className="mt-3"><Banner tone="error">{reverse.error.message}</Banner></div>}
         </Card>
       </div>
@@ -181,16 +182,14 @@ export default function DnsPage() {
                     <td className="py-2 pr-4 text-slate-200">{record.name}</td>
                     <td className="py-2 pr-4 text-slate-400">{record.type}</td>
                     <td className="py-2 pr-4 text-slate-400">{record.ttl}</td>
-                    <td className="py-2 text-slate-400">{record.value}</td>
+                    <td className="py-2 text-slate-400 font-mono">{record.value}</td>
                     <td className="py-2 text-right">
-                      <button
-                        type="button"
-                        title="Delete record"
+                      <IconButton
+                        icon={<span className="text-rose-400">×</span>}
+                        label="Delete record"
                         onClick={() => { setDeleteTarget({ type: 'record', zone: activeZone, record }); setDeleteToken(''); }}
-                        className="rounded border border-rose-800 px-2 py-0.5 text-xs text-rose-400 hover:bg-rose-950/40"
-                      >
-                        Delete
-                      </button>
+                        className="text-rose-400 hover:bg-rose-950/40"
+                      />
                     </td>
                   </tr>
                 ))}
@@ -209,19 +208,20 @@ export default function DnsPage() {
             {!preview.validation.valid && <Banner tone="error">{preview.validation.message}</Banner>}
             {preview.diff && !showFull ? <DiffBlock diff={preview.diff} /> : <PreviewBlock content={preview.preview} />}
             <div className="flex flex-wrap gap-3">
-              <button
-                type="button"
+              <Button
+                variant="primary"
                 disabled={applyMutation.isPending || !preview.validation.valid}
                 onClick={() => applyMutation.mutate()}
-                className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-60"
               >
                 {applyMutation.isPending ? 'Applying…' : 'Apply zone'}
-              </button>
-              <button type="button" onClick={() => setPreview(null)} className="rounded-md border border-slate-700 px-4 py-2 text-sm text-slate-300">Cancel</button>
+              </Button>
+              <Button variant="ghost" onClick={() => setPreview(null)}>
+                Cancel
+              </Button>
               {preview.diff && (
-                <button type="button" onClick={() => setShowFull((value) => !value)} className="rounded-md px-4 py-2 text-sm text-indigo-300 hover:text-indigo-200">
+                <Button variant="ghost" onClick={() => setShowFull((value) => !value)} className="text-indigo-300 hover:text-indigo-200">
                   {showFull ? 'Show changes only' : 'Show full candidate'}
-                </button>
+                </Button>
               )}
             </div>
             {applyMutation.error instanceof Error && <Banner tone="error">{applyMutation.error.message}</Banner>}
@@ -240,24 +240,23 @@ export default function DnsPage() {
             {tokenQuery.isPending && <Loading label="Fetching confirmation token…" />}
             {tokenQuery.data && (
               <p className="text-xs text-slate-400">
-                Adoption token: <code className="rounded bg-slate-950 px-2 py-1 font-mono text-emerald-300">{tokenQuery.data.token}</code>
+                Adoption token: <code className="rounded-md bg-slate-950 px-2 py-1 font-mono text-emerald-300">{tokenQuery.data.token}</code>
               </p>
             )}
             <Field label="Enter the adoption token to confirm">
               <input className={inputClass} value={deleteToken} onChange={(event) => setDeleteToken(event.target.value)} placeholder="token" />
             </Field>
             <div className="flex gap-3">
-              <button
-                type="button"
+              <Button
+                variant="danger"
                 disabled={deleteMutation.isPending || !deleteToken}
                 onClick={() => deleteMutation.mutate(deleteTarget!)}
-                className="rounded-md bg-rose-600 px-4 py-2 text-sm font-medium text-white hover:bg-rose-500 disabled:opacity-60"
               >
                 {deleteMutation.isPending ? 'Deleting…' : 'Delete'}
-              </button>
-              <button type="button" onClick={() => { setDeleteTarget(null); setDeleteToken(''); }} className="rounded-md border border-slate-700 px-4 py-2 text-sm text-slate-300">
+              </Button>
+              <Button variant="ghost" onClick={() => { setDeleteTarget(null); setDeleteToken(''); }}>
                 Cancel
-              </button>
+              </Button>
             </div>
             {deleteMutation.error instanceof Error && <Banner tone="error">{deleteMutation.error.message}</Banner>}
             {deleteMutation.isSuccess && <Banner tone="success">Deletion completed and recorded in operations.</Banner>}

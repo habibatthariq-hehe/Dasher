@@ -11,3 +11,64 @@ body,
 body {
   @apply bg-slate-950 text-slate-100 antialiased;
 }
+
+/* --- Design tokens (DESIGN.md palette) --- */
+:root {
+  --accent: #4f46e5;      /* indigo-600 */
+  --accent-hover: #4338ca; /* indigo-700 */
+  --success: #059669;     /* emerald-600 */
+  --danger: #dc2626;      /* rose-600 */
+  --warning: #d97706;     /* amber-600 */
+}
+
+/* --- Focus outlines: never outline: none without replacement --- */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[role="button"]:focus-visible,
+[role="tab"]:focus-visible,
+[role="switch"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* --- Cursor standards (R-39) --- */
+button,
+a[href],
+[role="button"],
+[role="tab"],
+[role="switch"],
+label {
+  cursor: pointer;
+}
+
+button:disabled,
+a[href]:disabled,
+[aria-disabled="true"],
+button[disabled] {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+/* --- Touch targets: minimum 44x44px (R-03) --- */
+button,
+a[href],
+input,
+select,
+textarea {
+  min-height: 44px;
+}
+
+/* --- Reduced motion (R-19, R-39) --- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
