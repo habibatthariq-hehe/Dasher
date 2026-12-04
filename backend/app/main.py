@@ -1,8 +1,10 @@
+import os
 import secrets
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 
 from .api.v1.router import router as v1_router
 from .core.config import settings
@@ -66,6 +68,32 @@ async def metrics():
     lines = ["# HELP dasher metrics exposed by Dasher Manager", "# TYPE dasher_cpu_percent gauge"]
     lines.extend(f"{name} {value}" for name, value in values.items())
     return PlainTextResponse("\n".join(lines) + "\n", media_type="text/plain; version=0.0.4")
+
+
+def _frontend_dir() -> Path | None:
+    root = Path(__file__).resolve().parents[2]
+    candidates = [os.getenv("DASHER_FRONTEND_DIR"), root / "frontend" / "dist", root / "frontend"]
+    for candidate in candidates:
+        if not candidate:
+            continue
+        path = Path(candidate)
+        if (path / "index.html").is_file():
+            return path
+    return None
+
+
+@app.get("/{full_path:path}")
+async def frontend(full_path: str):
+    if full_path.split("/", 1)[0] in ("api", "health", "metrics"):
+        return JSONResponse(status_code=404, content={"detail": "Not found"})
+    directory = _frontend_dir()
+    if directory is None:
+        return JSONResponse(status_code=404, content={"detail": "Frontend assets are not installed"})
+    base = directory.resolve()
+    requested = (base / full_path).resolve()
+    if base in requested.parents and requested.is_file():
+        return FileResponse(requested)
+    return FileResponse(base / "index.html")
 
 
 if __name__ == "__main__":

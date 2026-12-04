@@ -270,6 +270,7 @@ Logs:
 | `DASHER_AGENT_LOG` | `/var/log/Dasher-manager/agent.log` | Agent audit log |
 | `DASHER_COOKIE_SECURE` | false | Secure cookie flag (set true behind HTTPS) |
 | `DASHER_REQUIRE_HTTPS` | false | Reject non-HTTPS requests |
+| `DASHER_FRONTEND_DIR` | bundled `frontend/` (or `frontend/dist` in dev) | Directory with the compiled UI served by the backend |
 
 ---
 

@@ -13,7 +13,7 @@ A web-based administration platform for Linux network services. Dasher Manager g
 |---|---|
 | **Dashboard** | Hostname/OS/kernel, live CPU, memory, disk, network and uptime, recent activity |
 | **System & Network** | Service status (systemd), interfaces, routes, resolvers, resource charts |
-| **DHCP** | Kea DHCPv4 **and** DHCPv6 subnets/pools/options/reservations; ISC DHCP legacy (v4 + read-only v6) with EOL warning |
+| **DHCP** | Kea DHCPv4 **and** DHCPv6 subnets/pools/options/reservations, prefix delegation, subnet edit/delete, dry-run previews and paginated leases; ISC DHCP legacy v4 preview/apply (v6 read-only) with EOL warning |
 | **DNS** | BIND9 forward/reverse zones and A/AAAA/CNAME/MX/TXT/NS/PTR records with serial management |
 | **Safety** | Preview → validate → backup → apply → verify → rollback, with a persisted transaction state machine |
 | **Security** | Argon2id passwords, cookie sessions + CSRF, rate limiting, RBAC, HTTPS option, full audit log |
@@ -72,7 +72,7 @@ For privileged operations, start the agent separately **as root** (or run with a
 sudo make run-agent
 ```
 
-The agent listens on `/run/Dasher-manager/agent.sock` (override with `DASHER_AGENT_SOCKET`). On first launch the UI shows the initial administrator setup page.
+The agent listens on `/run/Dasher-manager/agent.sock` (override with `DASHER_AGENT_SOCKET`). On first launch the UI shows the initial administrator setup page. When installed from the `.deb`, the backend also serves the compiled UI at `http://127.0.0.1:8000`; the frontend dev server is only needed for local development.
 
 Configuration is read from environment variables where useful — for example `DASHER_DB_PATH`, `DASHER_AGENT_CONFIGS` (JSON map of config keys to paths), `DASHER_AGENT_ZONE_DIR`, `DASHER_COOKIE_SECURE`, `DASHER_REQUIRE_HTTPS`. See `backend/app/core/config.py` and `backend/app/agent/core/config.py`.
 
@@ -83,6 +83,7 @@ Configuration is read from environment variables where useful — for example `D
 3. **DHCP** — view detected backend, list subnets, calculate a subnet (network, netmask, gateway, suggested pool), preview a change, then apply it. Reservations and leases are available. Both Kea families are supported.
 4. **DNS** — list zones and records, preview a record change (serial is bumped automatically), then apply. Reverse zones can be derived from a network.
 5. **Operations** — review recorded transaction states (including rollbacks); roll back by backup ID when needed.
+6. **Administration** (Administrator only) — manage users, sessions and scoped API tokens, change your password, inspect paginated audit logs, and edit non-secret settings.
 
 A typical safe change flow is: `POST /api/v1/dhcp/preview` → review the diff/candidate → `POST /api/v1/dhcp/apply` with the returned `candidate_id`. The same pattern applies to DNS via `/dns/zones/{zone}/records` and `/dns/apply`.
 

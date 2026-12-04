@@ -79,6 +79,73 @@ class BackendSmokeTest(unittest.TestCase):
         self.assertEqual(logs.json()["limit"], 1)
         self.assertLessEqual(len(logs.json()["logs"]), 1)
 
+    def test_frontend_spa_fallback(self):
+        with tempfile.TemporaryDirectory() as base:
+            Path(base, "index.html").write_text("<html>dasher</html>", encoding="utf-8")
+            Path(base, "assets").mkdir()
+            Path(base, "assets", "app.js").write_text("console.log(1)", encoding="utf-8")
+            previous = os.environ.get("DASHER_FRONTEND_DIR")
+            os.environ["DASHER_FRONTEND_DIR"] = base
+            try:
+                self.assertEqual(self.client.get("/").text, "<html>dasher</html>")
+                self.assertEqual(self.client.get("/dhcp").text, "<html>dasher</html>")
+                self.assertEqual(self.client.get("/assets/app.js").text, "console.log(1)")
+                self.assertEqual(self.client.get("/api/v1/unknown").status_code, 404)
+            finally:
+                if previous is None:
+                    os.environ.pop("DASHER_FRONTEND_DIR", None)
+                else:
+                    os.environ["DASHER_FRONTEND_DIR"] = previous
+
+    def test_user_list(self):
+        response = self.client.get("/api/v1/auth/users")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(any(item["username"] == "admin" for item in response.json()))
+
+    def test_settings_list(self):
+        response = self.client.get("/api/v1/settings")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(any(item["key"] == "theme" for item in response.json()["settings"]))
+
+    def test_subnet_identifier_accepts_cidr(self):
+        from unittest.mock import patch
+
+        import backend.app.api.v1.router as router
+
+        csrf = self.client.cookies.get("dasher_csrf")
+        with patch.object(router, "_agent_call", return_value={"updated": True}) as mocked:
+            response = self.client.put(
+                "/api/v1/dhcp/subnets/10.0.0.0%2F24?family=4",
+                json={"subnet": "10.0.1.0/24", "family": 4},
+                headers={"X-CSRF-Token": csrf},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(mocked.call_args.args[1]["subnet"], "10.0.0.0/24")
+
+    def test_isc_apply_endpoint(self):
+        from unittest.mock import patch
+
+        import backend.app.api.v1.router as router
+
+        csrf = self.client.cookies.get("dasher_csrf")
+        with patch.object(router, "_agent_call", return_value={"applied": True, "backup_id": "b"}) as mocked:
+            response = self.client.post(
+                "/api/v1/dhcp/isc/apply",
+                json={"subnet": "10.5.0.0/24", "family": 4, "candidate_id": "a" * 32, "dry_run": True},
+                headers={"X-CSRF-Token": csrf},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.json()["applied"])
+        self.assertEqual(mocked.call_args.args[1]["config"], "isc")
+        self.assertTrue(mocked.call_args.args[1]["dry_run"])
+
+        v6 = self.client.post(
+            "/api/v1/dhcp/isc/apply",
+            json={"subnet": "2001:db8::/64", "family": 6, "candidate_id": "a" * 32},
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(v6.status_code, 403)
+
     def test_monitoring_after_auth(self):
         response = self.client.get("/api/v1/system/monitor/memory")
         self.assertEqual(response.status_code, 200)

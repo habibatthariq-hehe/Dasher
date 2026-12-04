@@ -65,8 +65,11 @@ def dispatch(settings: AgentSettings, request: AgentRequest) -> dict[str, object
         if config_key in ("kea", "kea6"):
             reload = kea._reload_kea(settings, family)
             health = service_health(settings, f"kea-dhcp{family}.service")
+        elif config_key in ("isc", "isc6"):
+            reload = isc._reload(settings, family)
+            health = service_health(settings, f"isc-dhcp-server{'-6' if family == 6 else ''}.service")
         else:
-            reload = "skipped: not a Kea config"
+            reload = "skipped: unsupported config"
             health = {"unit": config_key, "active": False, "detail": "not checked"}
         return {**applied, "family": family, "reload": reload, "health": health}
     if operation == "config.apply.plan":

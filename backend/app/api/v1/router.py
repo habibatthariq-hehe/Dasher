@@ -169,6 +169,14 @@ async def current_user(user: User = Depends(get_current_user)):
     return _user_out(user)
 
 
+@router.get("/auth/users", response_model=list[UserOut])
+async def list_users(
+    db: ORMSession = Depends(get_db),
+    admin: User = Depends(require_roles("Administrator")),
+):
+    return [_user_out(user) for user in db.query(User).order_by(User.username).all()]
+
+
 @router.post("/auth/users", response_model=UserOut, status_code=status.HTTP_201_CREATED)
 async def register_user(
     payload: UserLogin,
@@ -243,7 +251,7 @@ async def create_api_token(
     admin: User = Depends(require_roles("Administrator")),
 ):
     token, record = issue_api_token(db, admin.id, payload.name, payload.scopes, payload.days)
-    record_audit(db, "auth.token.create", payload.name, ",".join(payload.scopes), request, admin.id)
+    record_audit(db, "auth.token.create", payload.name, "success", request, admin.id)
     return _api_token_out(record, token)
 
 
@@ -430,7 +438,7 @@ async def get_subnets(family: int = 4, user: User = Depends(get_current_user)):
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
 
-@router.put("/dhcp/subnets/{identifier}")
+@router.put("/dhcp/subnets/{identifier:path}")
 async def update_subnet(
     identifier: str,
     data: SubnetUpdate,
@@ -455,7 +463,7 @@ async def update_subnet(
     return {"updated": True, **result}
 
 
-@router.delete("/dhcp/subnets/{identifier}")
+@router.delete("/dhcp/subnets/{identifier:path}")
 async def delete_subnet(
     identifier: str,
     request: Request,
@@ -644,6 +652,28 @@ async def isc_preview(
     )["suggested_pool"]
     result = _agent_call("dhcp.isc.subnet.preview", parameters, user, request, db, "dhcp.isc.preview")
     return {**result, "end_of_life": True, "warning": "ISC DHCP is end-of-life. Migrate to Kea DHCP."}
+
+
+@router.post("/dhcp/isc/apply")
+async def isc_apply(
+    data: SubnetApply,
+    request: Request,
+    db: ORMSession = Depends(get_db),
+    user: User = Depends(require_roles("Administrator")),
+):
+    if data.family == 6:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="ISC DHCPv6 is read-only")
+    if not data.candidate_id:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="candidate_id is required")
+    result = _agent_call(
+        "config.apply.staged",
+        {"config": "isc", "candidate_id": data.candidate_id, "dry_run": data.dry_run},
+        user,
+        request,
+        db,
+        "dhcp.isc.apply",
+    )
+    return {**result, "applied": not data.dry_run}
 
 
 @router.get("/dhcp/conflicts")
@@ -937,6 +967,15 @@ async def rollback(
         return call_agent("config.rollback", {"backup_id": backup_id})
     except AgentError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+
+@router.get("/settings")
+async def list_settings(
+    db: ORMSession = Depends(get_db),
+    user: User = Depends(require_roles("Administrator")),
+):
+    records = db.query(SettingsRecord).order_by(SettingsRecord.key).all()
+    return {"settings": [{"key": record.key, "value": record.value} for record in records]}
 
 
 @router.patch("/settings")

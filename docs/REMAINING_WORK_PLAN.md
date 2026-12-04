@@ -47,7 +47,7 @@ Additional work: UI-to-API wiring (DHCP/DNS/Operations pages) and an adoption-to
 
 **Acceptance:** clean install, upgrade, remove and purge work on both supported Debian releases without modifying existing DHCP/DNS configuration.
 
-**Status:** install, remove, default purge and `DASHER_PURGE_DATA=1` purge verified on Debian 13 with Kea/ISC/BIND9 installed; install, services, health and API smoke tests verified on Debian 12. The package installs its Python dependencies in a bundled venv so both releases use the same Pydantic/SQLAlchemy versions.
+**Status:** install, remove, default purge and `DASHER_PURGE_DATA=1` purge verified on both Debian 12 and 13; services, health, API smoke tests and packaged UI serving verified on both. The package installs Python dependencies in a bundled venv and serves the compiled UI at port 8000.
 
 ## 4. Further improvements (post-MVP backlog)
 

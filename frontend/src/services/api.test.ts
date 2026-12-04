@@ -87,3 +87,53 @@ describe('api CSRF handling', () => {
     window.removeEventListener(UNAUTHORIZED_EVENT, listener);
   });
 });
+
+describe('dhcp API wiring', () => {
+  it('calls reservation, subnet and ISC endpoints', async () => {
+    const fetchMock = stubFetch();
+
+    await api.dhcpReservations(4);
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/dhcp/reservations?family=4');
+
+    await api.dhcpUpdateSubnet('10.0.0.0/24', 4, '10.0.1.0/24');
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/v1/dhcp/subnets/10.0.0.0%2F24?family=4');
+    expect((fetchMock.mock.calls[1][1] as RequestInit).method).toBe('PUT');
+
+    await api.dhcpDeleteSubnet('10.0.0.0/24', 4);
+    expect((fetchMock.mock.calls[2][1] as RequestInit).method).toBe('DELETE');
+
+    await api.iscApply('a'.repeat(32), true);
+    expect(fetchMock.mock.calls[3][0]).toBe('/api/v1/dhcp/isc/apply');
+    expect(JSON.parse((fetchMock.mock.calls[3][1] as RequestInit).body as string)).toMatchObject({ dry_run: true, family: 4 });
+  });
+
+  it('calls administration endpoints', async () => {
+    const fetchMock = stubFetch();
+
+    await api.users();
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/auth/users');
+
+    await api.createToken({ name: 'ci', scopes: ['read', 'write'], days: 7 });
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/v1/auth/tokens');
+    expect(JSON.parse((fetchMock.mock.calls[1][1] as RequestInit).body as string)).toMatchObject({ days: 7 });
+
+    await api.revokeToken('abc');
+    expect((fetchMock.mock.calls[2][1] as RequestInit).method).toBe('DELETE');
+
+    await api.auditLogs(25, 50, 'auth.login');
+    expect(fetchMock.mock.calls[3][0]).toBe('/api/v1/audit/logs?limit=25&offset=50&action=auth.login');
+
+    await api.updateSetting('theme', { mode: 'dark' });
+    expect((fetchMock.mock.calls[4][1] as RequestInit).method).toBe('PATCH');
+  });
+
+  it('sends lease pagination and dry-run apply flags', async () => {
+    const fetchMock = stubFetch();
+
+    await api.dhcpLeases(6, 25, 50);
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/dhcp/leases?family=6&limit=25&offset=50');
+
+    await api.dhcpApply({ subnet: '10.0.0.0/24', family: 4, candidate_id: 'c', dry_run: true });
+    expect(JSON.parse((fetchMock.mock.calls[1][1] as RequestInit).body as string)).toMatchObject({ dry_run: true });
+  });
+});

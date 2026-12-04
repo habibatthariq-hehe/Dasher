@@ -85,25 +85,23 @@ class AgentIPCTest(unittest.TestCase):
         server._socket = FakeSocket(server)
         server.serve_forever()
 
-    def test_apply_staged_reloads_only_kea(self):
+    def test_apply_staged_reloads_matching_service(self):
         with patch.object(handlers.transaction, "apply", return_value={"applied": True}), patch.object(
-            handlers.kea, "_reload_kea", return_value="reload requested"
-        ) as reload:
-            dns_request = AgentRequest(
-                operation="config.apply.staged",
-                request_id="x",
-                parameters={"config": "bind9", "candidate_id": "c"},
-            )
-            dns_result = handlers.dispatch(self.settings, dns_request)
-            kea_request = AgentRequest(
-                operation="config.apply.staged",
-                request_id="y",
-                parameters={"config": "kea", "candidate_id": "c"},
-            )
-            kea_result = handlers.dispatch(self.settings, kea_request)
-        self.assertEqual(dns_result["reload"], "skipped: not a Kea config")
-        self.assertEqual(kea_result["reload"], "reload requested")
-        self.assertEqual(reload.call_count, 1)
+            handlers.kea, "_reload_kea", return_value="kea reload"
+        ) as kea_reload, patch.object(handlers.isc, "_reload", return_value="isc reload") as isc_reload:
+            results = {}
+            for key, identifier in (("bind9", "x"), ("kea", "y"), ("isc", "z")):
+                request = AgentRequest(
+                    operation="config.apply.staged",
+                    request_id=identifier,
+                    parameters={"config": key, "candidate_id": "c"},
+                )
+                results[key] = handlers.dispatch(self.settings, request)
+        self.assertEqual(results["bind9"]["reload"], "skipped: unsupported config")
+        self.assertEqual(results["kea"]["reload"], "kea reload")
+        self.assertEqual(results["isc"]["reload"], "isc reload")
+        self.assertEqual(kea_reload.call_count, 1)
+        self.assertEqual(isc_reload.call_count, 1)
 
     def test_ping(self):
         self.assertEqual(agent_client.call_agent("system.ping"), {"pong": True})

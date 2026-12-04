@@ -161,6 +161,8 @@ Every milestone (M1–M12) was inspected, debugged, fixed and verified in the or
 - Added Kea version-aware syntax checks, service health results after apply, and DHCPv6 prefix delegation (`pd-pools`).
 - Added multi-file transaction plans (`config.apply.plan`), an explicit `dry_run` apply flag, and startup recovery of interrupted operations.
 - Added pagination to operations, leases and audit logs, a JSON rotating audit-file export, a Prometheus `/metrics` endpoint, and lazy-loaded chart bundles.
+- Completed the DHCP web UI: reservations, subnet edit/delete, ISC v4 preview/apply, DNS/domain options, DHCPv6 prefix delegation, dry-run apply and lease pagination. Added `/dhcp/isc/apply` and CIDR-safe subnet routes.
+- Added the Administration UI: users, sessions, scoped API tokens, password change, paginated audit logs and non-secret settings. Added `GET /auth/users` and `GET /settings` to support it.
 - Verified the built `.deb` on a Debian 13 VM: install, services active, health OK, remove, default purge (data preserved), and `DASHER_PURGE_DATA=1` purge (data removed).
 
 ## Bugs found and fixed (highlights)
@@ -210,7 +212,7 @@ See `docs/RUNNING_ON_DEBIAN.md` for the complete walkthrough.
 ## Known notes / remaining work
 
 - All milestones M1–M12 and the post-MVP P1/P2 items are implemented; current work is uncommitted.
-- Debian 12 and 13 are both verified with the current package: install, services, health and API smoke tests pass on each. The package provisions its Python dependencies in a bundled venv so older distro-pinned Pydantic/SQLAlchemy versions are not used.
+- Debian 12 and 13 are both verified with the current package: install, services, health, API smoke tests, remove, default purge and explicit data purge all pass on each. The package provisions Python dependencies in a bundled venv and serves the compiled UI at port 8000.
 - Non-blocking: Vite warns about a ~651 KB JS chunk (Recharts); `datetime.utcnow()` deprecation warnings; Kea config rewrites drop comments (values are preserved), making the first structured diff large.
 - The VM sudo password was passed on the command line for Ansible; rotate it if the VM is anyone else's.
 - See `REMAINING_WORK_PLAN.md` for the post-MVP improvement backlog (diff previews, further adapter depth, observability, platform extensions).

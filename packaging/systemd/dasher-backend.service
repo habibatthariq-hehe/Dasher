@@ -12,6 +12,7 @@ WorkingDirectory=/usr/lib/dasher-manager
 Environment=PYTHONUNBUFFERED=1
 Environment=DASHER_DB_PATH=/var/lib/dasher-manager/Dasher.db
 Environment=DASHER_AGENT_SOCKET=/run/dasher-manager/agent.sock
+Environment=DASHER_FRONTEND_DIR=/usr/lib/dasher-manager/frontend
 ExecStart=/usr/lib/dasher-manager/venv/bin/python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 Restart=on-failure
 RestartSec=5s
