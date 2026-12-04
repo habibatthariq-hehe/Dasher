@@ -1,0 +1,429 @@
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from ..core.config import AgentSettings
+
+COMMAND_ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
+RECENT_HANDSHAKE_SECONDS = 180
+SIZE_UNITS = {"B": 1, "KIB": 1024, "MIB": 1024 ** 2, "GIB": 1024 ** 3, "TIB": 1024 ** 4}
+AGE_UNITS = {"day": 86400, "hour": 3600, "minute": 60, "second": 1}
+
+
+def _run(argv: list[str], timeout: float = 3) -> subprocess.CompletedProcess[str] | None:
+    executable = shutil.which(argv[0])
+    if executable is None:
+        return None
+    try:
+        return subprocess.run(
+            [executable, *argv[1:]],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            env=COMMAND_ENV,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _parse_size(value: str) -> int:
+    match = re.fullmatch(r"([\d.]+)\s*([A-Za-z]*)", value.strip())
+    if not match:
+        return 0
+    amount = float(match.group(1))
+    unit = match.group(2).upper() or "B"
+    return int(amount * SIZE_UNITS.get(unit, 1))
+
+
+def _handshake(value: str, now: datetime) -> tuple[str | None, int | None]:
+    if "ago" not in value:
+        return None, None
+    parts = re.findall(r"(\d+)\s*(day|hour|minute|second)s?", value)
+    seconds = sum(int(amount) * AGE_UNITS[unit] for amount, unit in parts)
+    return (now - timedelta(seconds=seconds)).isoformat(), seconds
+
+
+def _parse_wg_show(text: str, now: datetime) -> tuple[list[dict], list[dict]]:
+    interfaces: list[dict] = []
+    peers: list[dict] = []
+    current_interface: dict | None = None
+    current_peer: dict | None = None
+
+    for raw in text.splitlines():
+        line = raw.strip()
+        if raw.startswith("interface:"):
+            current_interface = {
+                "name": raw.split(":", 1)[1].strip(),
+                "public_key": None,
+                "listen_port": 0,
+                "private_key_present": False,
+                "peers": [],
+            }
+            interfaces.append(current_interface)
+            current_peer = None
+            continue
+        if line.startswith("peer:"):
+            current_peer = {
+                "public_key": line.split(":", 1)[1].strip(),
+                "interface": current_interface["name"] if current_interface else None,
+                "endpoint": None,
+                "allowed_ips": [],
+                "persistent_keepalive": None,
+                "last_handshake": None,
+                "handshake_age": None,
+                "rx_bytes": 0,
+                "tx_bytes": 0,
+            }
+            if current_interface is not None:
+                current_interface["peers"].append(current_peer)
+            peers.append(current_peer)
+            continue
+        if not raw[:1].isspace() or ":" not in line:
+            continue
+        key, value = (part.strip() for part in line.split(":", 1))
+
+        if current_peer is not None and key in (
+            "endpoint",
+            "allowed ips",
+            "latest handshake",
+            "transfer",
+            "persistent keepalive",
+        ):
+            if key == "endpoint":
+                current_peer["endpoint"] = value or None
+            elif key == "allowed ips":
+                current_peer["allowed_ips"] = [item.strip() for item in value.split(",") if item.strip()]
+            elif key == "latest handshake":
+                current_peer["last_handshake"], current_peer["handshake_age"] = _handshake(value, now)
+            elif key == "transfer":
+                transfer = re.match(r"(.+?) received,\s*(.+?) sent", value)
+                if transfer:
+                    current_peer["rx_bytes"] = _parse_size(transfer.group(1))
+                    current_peer["tx_bytes"] = _parse_size(transfer.group(2))
+            else:
+                keepalive = re.search(r"every\s+(\d+)", value)
+                current_peer["persistent_keepalive"] = int(keepalive.group(1)) if keepalive else None
+            continue
+
+        if current_interface is None:
+            continue
+        if key == "public key":
+            current_interface["public_key"] = value or None
+        elif key == "listening port":
+            port = re.search(r"\d+", value)
+            current_interface["listen_port"] = int(port.group()) if port else 0
+        elif key == "private key":
+            # Only the presence flag is kept. No key material leaves the agent.
+            current_interface["private_key_present"] = value != "(absent)"
+
+    for interface in interfaces:
+        interface.pop("peers", None)
+    return interfaces, peers
+
+
+def _ip_address_data() -> dict[str, dict]:
+    result = _run(["ip", "-j", "addr", "show"])
+    if result is None:
+        return {}
+    try:
+        rows = json.loads(result.stdout or "[]")
+    except ValueError:
+        return {}
+    details: dict[str, dict] = {}
+    for row in rows:
+        name = row.get("ifname")
+        if not isinstance(name, str):
+            continue
+        address = None
+        for item in row.get("addr_info", []):
+            if item.get("family") == "inet" and item.get("local"):
+                address = f"{item['local']}/{item.get('prefixlen', 0)}"
+                break
+        if address is None:
+            for item in row.get("addr_info", []):
+                if item.get("family") == "inet6" and item.get("scope") == "global" and item.get("local"):
+                    address = f"{item['local']}/{item.get('prefixlen', 0)}"
+                    break
+        details[name] = {
+            "address": address,
+            "mtu": int(row.get("mtu") or 0),
+            "up": "UP" in (row.get("flags") or []),
+        }
+    return details
+
+
+def _ip_routes() -> list[dict]:
+    result = _run(["ip", "-j", "route", "show"])
+    if result is None:
+        return []
+    try:
+        rows = json.loads(result.stdout or "[]")
+    except ValueError:
+        return []
+    return [row for row in rows if isinstance(row, dict)]
+
+
+def _resource_usage() -> tuple[float | None, float | None]:
+    cpu = None
+    try:
+        load = float(Path("/proc/loadavg").read_text(encoding="utf-8").split()[0])
+        cpu = round(min(100.0, load / max(1, os.cpu_count() or 1) * 100), 1)
+    except (OSError, ValueError, IndexError):
+        pass
+
+    memory = None
+    try:
+        values = {}
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            key, separator, rest = line.partition(":")
+            if separator:
+                values[key] = int(rest.split()[0])
+        total = values.get("MemTotal", 0)
+        available = values.get("MemAvailable", values.get("MemFree", 0))
+        if total:
+            memory = round((total - available) / total * 100, 1)
+    except (OSError, ValueError, IndexError):
+        pass
+    return cpu, memory
+
+
+def _resolver_count() -> int | None:
+    try:
+        text = Path("/etc/resolv.conf").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    return sum(1 for line in text.splitlines() if line.strip().startswith("nameserver "))
+
+
+def snapshot(settings: AgentSettings) -> dict:
+    now = datetime.now(timezone.utc)
+    wg = _run(["wg", "show", "all"])
+    available = wg is not None and wg.returncode == 0
+    reason = None
+    if wg is None:
+        reason = "WireGuard tooling is not installed"
+    elif wg.returncode != 0:
+        reason = (wg.stderr.strip() or "wg show failed")[:300]
+
+    raw_interfaces, raw_peers = _parse_wg_show(wg.stdout, now) if available else ([], [])
+    link_data = _ip_address_data() if available else {}
+    raw_routes = _ip_routes() if available else []
+    hostname = socket.gethostname()
+    core_id = hostname
+    cpu_percent, memory_percent = _resource_usage() if available else (None, None)
+
+    interfaces = []
+    for item in raw_interfaces:
+        name = item["name"]
+        link = link_data.get(name, {})
+        peers = [peer for peer in raw_peers if peer["interface"] == name]
+        interfaces.append({
+            "interface_id": name,
+            "name": name,
+            "core_id": core_id,
+            "state": "up" if link.get("up") else "unknown" if name not in link_data else "down",
+            "listen_port": item["listen_port"],
+            "address": link.get("address"),
+            "private_key_status": "present" if item["private_key_present"] else "absent",
+            "public_key": item["public_key"],
+            "mtu": link.get("mtu", 0),
+            "peer_count": len(peers),
+            "rx_bytes": sum(peer["rx_bytes"] for peer in peers),
+            "tx_bytes": sum(peer["tx_bytes"] for peer in peers),
+        })
+
+    tunnels = []
+    formatted_peers = []
+    for peer in raw_peers:
+        handshake_age = peer["handshake_age"]
+        if handshake_age is None:
+            state = "never_connected"
+        elif handshake_age <= RECENT_HANDSHAKE_SECONDS:
+            state = "connected"
+        else:
+            state = "disconnected"
+        formatted_peers.append({
+            "peer_id": peer["public_key"],
+            "name": f"peer-{peer['public_key'][:8]}",
+            "tunnel_id": f"tunnel-{peer['interface']}",
+            "public_key": peer["public_key"],
+            "endpoint": peer["endpoint"],
+            "allowed_ips": peer["allowed_ips"],
+            "persistent_keepalive": peer["persistent_keepalive"],
+            "state": state,
+            "last_handshake": peer["last_handshake"],
+            "rx_bytes": peer["rx_bytes"],
+            "tx_bytes": peer["tx_bytes"],
+            "routes": peer["allowed_ips"],
+        })
+
+    for interface in raw_interfaces:
+        name = interface["name"]
+        tunnel_peers = [peer for peer in formatted_peers if peer["tunnel_id"] == f"tunnel-{name}"]
+        connected = [peer for peer in tunnel_peers if peer["state"] == "connected"]
+        if not tunnel_peers:
+            state = "inactive"
+        elif connected:
+            state = "active"
+        else:
+            state = "pending"
+        endpoints = {peer["endpoint"] for peer in tunnel_peers if peer["endpoint"]}
+        tunnels.append({
+            "tunnel_id": f"tunnel-{name}",
+            "name": name,
+            "core_id": core_id,
+            "state": state,
+            "local_interface": name,
+            "remote_endpoint": next(iter(endpoints)) if len(endpoints) == 1 else None,
+            "peers": tunnel_peers,
+            "rx_bytes": sum(peer["rx_bytes"] for peer in tunnel_peers),
+            "tx_bytes": sum(peer["tx_bytes"] for peer in tunnel_peers),
+            "last_handshake": max(
+                (peer["last_handshake"] for peer in tunnel_peers if peer["last_handshake"]),
+                default=None,
+            ),
+        })
+
+    routes = []
+    for item in raw_routes:
+        device = item.get("dev")
+        if device not in {interface["name"] for interface in raw_interfaces}:
+            continue
+        destination = item.get("dst") or "default"
+        metric = int(item.get("metric") or 0)
+        routes.append({
+            "route_id": f"{device}:{destination}:{metric}",
+            "destination": destination,
+            "gateway": item.get("via"),
+            "interface": device,
+            "core_id": core_id,
+            "metric": metric,
+            "state": "active" if link_data.get(device, {}).get("up") else "inactive",
+            "is_primary": destination == "default",
+        })
+
+    cores = []
+    if available:
+        cores.append({
+            "core_id": core_id,
+            "name": hostname,
+            "role": "member",
+            "endpoint_type": "unknown",
+            "endpoint_address": None,
+            "endpoint_port": None,
+            "provider": None,
+            "location": None,
+            "state": "online",
+            "capabilities": ["wireguard"],
+            "last_seen": now.isoformat(),
+            "cpu_percent": cpu_percent,
+            "memory_percent": memory_percent,
+            "interfaces": interfaces,
+            "tunnels": tunnels,
+        })
+
+    nodes = []
+    links = []
+    if cores:
+        nodes.append({
+            "node_id": core_id,
+            "label": hostname,
+            "type": "core",
+            "state": "online",
+            "x": 120,
+            "y": 300,
+            "core_id": core_id,
+        })
+        for index, peer in enumerate(formatted_peers):
+            peer_node = f"peer:{peer['peer_id']}"
+            nodes.append({
+                "node_id": peer_node,
+                "label": peer["name"],
+                "type": "peer",
+                "state": peer["state"] if peer["state"] != "never_connected" else "offline",
+                "x": 420 + (index // 6) * 180,
+                "y": 60 + (index % 6) * 90,
+            })
+            links.append({
+                "link_id": f"link:{core_id}:{peer['peer_id']}",
+                "source": core_id,
+                "target": peer_node,
+                "state": "up" if peer["state"] == "connected" else "down",
+                "type": "site_to_core",
+            })
+
+    active_interfaces = sum(1 for interface in interfaces if interface["state"] == "up")
+    active_routes = sum(1 for route in routes if route["state"] == "active")
+    resolvers = _resolver_count()
+    alerts = []
+    if reason:
+        alerts.append({
+            "alert_id": "wireguard-unavailable",
+            "severity": "critical",
+            "message": reason,
+            "created_at": now.isoformat(),
+        })
+    for interface in interfaces:
+        if interface["state"] == "down":
+            alerts.append({
+                "alert_id": f"interface-down:{interface['name']}",
+                "severity": "warning",
+                "message": f"Interface {interface['name']} is down",
+                "core_id": core_id,
+                "created_at": now.isoformat(),
+            })
+
+    if not interfaces:
+        routing_health = "unknown"
+    elif active_routes and active_routes == len(routes):
+        routing_health = "healthy"
+    elif active_routes:
+        routing_health = "degraded"
+    else:
+        routing_health = "unhealthy"
+    # A configured system resolver is the only DNS signal read here, not reachability.
+    dns_health = "unhealthy" if resolvers == 0 else "unknown"
+
+    return {
+        "available": available,
+        "reason": reason,
+        "cores": cores,
+        "interfaces": interfaces,
+        "tunnels": tunnels,
+        "peers": formatted_peers,
+        "routes": routes,
+        "topology": {
+            "topology_type": "hub_spoke" if len(cores) == 1 else "custom",
+            "nodes": nodes,
+            "links": links,
+        },
+        "failover": {
+            "state": "unknown",
+            "primary_core": None,
+            "secondary_core": None,
+            "failover_history": [],
+        },
+        "dashboard": {
+            "total_cores": len(cores),
+            "online_cores": sum(1 for core in cores if core["state"] == "online"),
+            "offline_cores": sum(1 for core in cores if core["state"] == "offline"),
+            "active_interfaces": active_interfaces,
+            "inactive_interfaces": len(interfaces) - active_interfaces,
+            "active_tunnels": sum(1 for tunnel in tunnels if tunnel["state"] == "active"),
+            "inactive_tunnels": sum(1 for tunnel in tunnels if tunnel["state"] != "active"),
+            "total_peers": len(formatted_peers),
+            "connected_peers": sum(1 for peer in formatted_peers if peer["state"] == "connected"),
+            "rx_bytes": sum(interface["rx_bytes"] for interface in interfaces),
+            "tx_bytes": sum(interface["tx_bytes"] for interface in interfaces),
+            "dns_health": dns_health,
+            "routing_health": routing_health,
+            "inter_core_connectivity": "unknown",
+            "alerts": alerts,
+        },
+    }

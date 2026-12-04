@@ -137,3 +137,50 @@ describe('dhcp API wiring', () => {
     expect(JSON.parse((fetchMock.mock.calls[1][1] as RequestInit).body as string)).toMatchObject({ dry_run: true });
   });
 });
+
+describe('wirerouter API wiring', () => {
+  it('reads every backend snapshot endpoint', async () => {
+    const fetchMock = stubFetch({ json: async () => ({ available: true }) });
+
+    await api.wirerouterStatus();
+    await api.wirerouterDashboard();
+    await api.wirerouterCores();
+    await api.wirerouterCore('node-a');
+    await api.wirerouterInterfaces();
+    await api.wirerouterInterface('wg0');
+    await api.wirerouterTunnels();
+    await api.wirerouterPeers();
+    await api.wirerouterRoutes();
+    await api.wirerouterTopology();
+    await api.wirerouterFailover();
+    await api.wirerouterConfigHistory();
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      '/api/v1/wirerouter/status',
+      '/api/v1/wirerouter/dashboard',
+      '/api/v1/wirerouter/cores',
+      '/api/v1/wirerouter/cores/node-a',
+      '/api/v1/wirerouter/interfaces',
+      '/api/v1/wirerouter/interfaces/wg0',
+      '/api/v1/wirerouter/tunnels',
+      '/api/v1/wirerouter/peers',
+      '/api/v1/wirerouter/routes',
+      '/api/v1/wirerouter/topology',
+      '/api/v1/wirerouter/failover',
+      '/api/v1/wirerouter/config/history',
+    ]);
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(new Headers((init as RequestInit).headers).has('X-CSRF-Token')).toBe(false);
+    }
+  });
+
+  it('encodes audit filters as query parameters', async () => {
+    const fetchMock = stubFetch();
+
+    await api.wirerouterAudit(25, 50, 'wirerouter.apply');
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      '/api/v1/wirerouter/audit?limit=25&offset=50&action=wirerouter.apply'
+    );
+  });
+});

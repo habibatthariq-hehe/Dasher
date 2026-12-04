@@ -317,7 +317,8 @@ export type WireRouterEndpointType =
   | 'public_ipv4'
   | 'nat_vps'
   | 'ipv6'
-  | 'private';
+  | 'private'
+  | 'unknown';
 
 export type WireRouterCoreRole = 'primary' | 'secondary' | 'member';
 
@@ -327,7 +328,7 @@ export type WireRouterTunnelState = 'active' | 'inactive' | 'pending';
 
 export type WireRouterPeerState = 'connected' | 'disconnected' | 'never_connected';
 
-export type WireRouterFailoverState = 'nominal' | 'failover' | 'degraded';
+export type WireRouterFailoverState = 'nominal' | 'failover' | 'degraded' | 'unknown';
 
 export type WireRouterTopologyType = 'hub_spoke' | 'full_mesh' | 'custom';
 
@@ -362,7 +363,7 @@ export interface WireRouterInterface {
   peer_count: number;
   rx_bytes: number;
   tx_bytes: number;
-  created_at: string;
+  created_at?: string;
 }
 
 export interface WireRouterTunnel {
@@ -438,10 +439,19 @@ export interface WireRouterDashboardSummary {
   inactive_tunnels: number;
   total_peers: number;
   connected_peers: number;
-  dns_health: 'healthy' | 'degraded' | 'unhealthy';
-  routing_health: 'healthy' | 'degraded' | 'unhealthy';
-  inter_core_connectivity: 'healthy' | 'degraded' | 'unhealthy';
+  rx_bytes: number;
+  tx_bytes: number;
+  dns_health: WireRouterHealth;
+  routing_health: WireRouterHealth;
+  inter_core_connectivity: WireRouterHealth;
   alerts: WireRouterAlert[];
+}
+
+export type WireRouterHealth = 'healthy' | 'degraded' | 'unhealthy' | 'unknown';
+
+export interface WireRouterStatus {
+  available: boolean;
+  reason: string | null;
 }
 
 export interface WireRouterAlert {

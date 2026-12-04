@@ -41,6 +41,7 @@ import type {
   WireRouterTopology,
   WireRouterTunnel,
   WireRouterConfigRevision,
+  WireRouterStatus,
 } from '../types';
 
 const API_BASE = '/api/v1';
@@ -232,9 +233,7 @@ export const api = {
     request<{ rolled_back: boolean }>(`/operations/${encodeURIComponent(backupId)}/rollback`, { method: 'POST' }),
 
   // --- WireRouter (WireGuard) ---
-  // NOTE: No WireRouter/WireGuard backend endpoints exist yet.
-  // These are typed stubs pointing to planned /wirerouter/* routes.
-  // Calling them will throw ApiError until the backend implements the routes.
+  wirerouterStatus: () => request<WireRouterStatus>('/wirerouter/status'),
   wirerouterDashboard: () =>
     request<WireRouterDashboardSummary>('/wirerouter/dashboard'),
   wirerouterCores: () =>

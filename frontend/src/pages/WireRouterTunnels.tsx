@@ -30,7 +30,7 @@ export default function WireRouterTunnelsPage() {
     <div className="space-y-6">
       <header>
         <h1 className="text-2xl font-semibold text-white">Tunnels & Peers</h1>
-        <p className="mt-1 text-sm text-slate-400">WireGuard tunnel and peer management.</p>
+        <p className="mt-1 text-sm text-slate-400">WireGuard tunnels and peers reported by the backend.</p>
       </header>
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -44,7 +44,7 @@ export default function WireRouterTunnelsPage() {
                       <div className="font-medium text-slate-200">{tunnel.name}</div>
                       <div className="text-xs text-slate-500 font-mono">{tunnel.local_interface}</div>
                     </div>
-                    <TunnelStatus tunnel={{ state: tunnel.state, name: tunnel.name } } />
+                    <TunnelStatus tunnel={tunnel} />
                   </div>
                   <div className="mt-1 flex gap-4 text-xs text-slate-500">
                     <span>Peers: {tunnel.peers.length}</span>

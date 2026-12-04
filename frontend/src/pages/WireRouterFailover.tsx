@@ -12,6 +12,7 @@ export default function WireRouterFailoverPage() {
 
   if (isPending) return <WRLoadingState label="Loading failover state…" />;
   if (error instanceof Error) return <WRErrorState message={error.message} />;
+  if (!data) return <WRLoadingState label="Loading failover state…" />;
 
   const failover = data as WireRouterFailover;
 
@@ -22,7 +23,7 @@ export default function WireRouterFailoverPage() {
         <p className="mt-1 text-sm text-slate-400">Core membership, failover policy, and recovery state.</p>
       </header>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2">
         <Card title="Failover State">
           <div className="flex items-center gap-2">
             <StatusBadge status={failover.state} />
@@ -40,12 +41,10 @@ export default function WireRouterFailoverPage() {
           </dl>
         </Card>
 
-        <Card title="Core Membership">
-          <p className="text-sm text-slate-500">Core membership is managed on the Core Routers page.</p>
-        </Card>
-
-        <Card title="Recovery Policy">
-          <p className="text-sm text-slate-500">Recovery policy is configured per-core on the Core Routers detail page.</p>
+        <Card title="Policy">
+          <p className="text-sm text-slate-500">
+            No failover policy is configured by this release. This view reflects backend state only.
+          </p>
         </Card>
       </div>
 

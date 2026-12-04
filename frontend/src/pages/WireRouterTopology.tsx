@@ -15,9 +15,11 @@ export default function WireRouterTopologyPage() {
     queryFn: api.wirerouterTopology,
   });
   const [viewMode, setViewMode] = useState<'graph' | 'table'>('graph');
+  const [zoom, setZoom] = useState(1);
 
   if (isPending) return <WRLoadingState label="Loading topology…" />;
   if (error instanceof Error) return <WRErrorState message={error.message} />;
+  if (!data) return <WRLoadingState label="Loading topology…" />;
 
   const topology = data as WireRouterTopology;
 
@@ -35,7 +37,7 @@ export default function WireRouterTopologyPage() {
         <button
           type="button"
           onClick={() => setViewMode('graph')}
-          className={`px-2 py-1 rounded text-xs ${viewMode === 'graph' ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:bg-slate-800'}`}
+          className={`min-h-[44px] px-3 rounded text-xs ${viewMode === 'graph' ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:bg-slate-800'}`}
         >
           Graph
         </button>
@@ -49,7 +51,7 @@ export default function WireRouterTopologyPage() {
       </div>
 
       {viewMode === 'graph' ? (
-        <Card title="Network Topology" subtitle="Zoom and pan using the controls. Nodes and links reflect real backend data.">
+        <Card title="Network Topology" subtitle="Nodes and links come from the backend snapshot. Zoom with the controls.">
           <div className="relative w-full h-[600px] rounded-md border border-slate-800 bg-slate-950 overflow-hidden">
             <svg
               className="w-full h-full"
@@ -62,6 +64,7 @@ export default function WireRouterTopologyPage() {
                   <path d="M0,0 L0,6 L9,3 Z" fill="#64748b" />
                 </marker>
               </defs>
+              <g transform={`scale(${zoom})`}>
               {topology.links.map((link) => {
                 const source = topology.nodes.find((n) => n.node_id === link.source);
                 const target = topology.nodes.find((n) => n.node_id === link.target);
@@ -86,7 +89,7 @@ export default function WireRouterTopologyPage() {
                 const nodeColor =
                   node.state === 'online' ? '#10b981' : node.state === 'offline' ? '#ef4444' : '#f59e0b';
                 return (
-                  <g key={node.node_id} role="button" tabIndex={0} aria-label={node.label}>
+                  <g key={node.node_id}>
                     <circle
                       cx={node.x}
                       cy={node.y}
@@ -109,19 +112,24 @@ export default function WireRouterTopologyPage() {
                   </g>
                 );
               })}
+              </g>
             </svg>
             <div className="absolute top-4 right-4 flex flex-col gap-1">
               <button
                 type="button"
-                className="w-8 h-8 rounded bg-slate-900 border border-slate-700 text-slate-300 text-xs flex items-center justify-center hover:text-white"
-                title="Zoom in"
+                aria-label="Zoom in"
+                onClick={() => setZoom((value) => Math.min(2, Math.round((value + 0.2) * 10) / 10))}
+                disabled={zoom >= 2}
+                className="w-11 h-11 rounded bg-slate-900 border border-slate-700 text-slate-300 text-sm flex items-center justify-center hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 +
               </button>
               <button
                 type="button"
-                className="w-8 h-8 rounded bg-slate-900 border border-slate-700 text-slate-300 text-xs flex items-center justify-center hover:text-white"
-                title="Zoom out"
+                aria-label="Zoom out"
+                onClick={() => setZoom((value) => Math.max(0.6, Math.round((value - 0.2) * 10) / 10))}
+                disabled={zoom <= 0.6}
+                className="w-11 h-11 rounded bg-slate-900 border border-slate-700 text-slate-300 text-sm flex items-center justify-center hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 −
               </button>

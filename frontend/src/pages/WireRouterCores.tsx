@@ -18,19 +18,19 @@ export default function WireRouterCoresPage() {
       <header>
         <h1 className="text-2xl font-semibold text-white">Core Routers</h1>
         <p className="mt-1 text-sm text-slate-400">
-          WireGuard core router inventory, registration, and status.
+          WireGuard core routers detected by the backend. Registration is not available in this release.
         </p>
       </header>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {cores.length ? (
-          cores.map((core) => (
+      {cores.length ? (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {cores.map((core) => (
             <CoreCard key={core.core_id} core={core} />
-          ))
-        ) : (
-          <EmptyState message="No core routers registered." />
-        )}
-      </div>
+          ))}
+        </div>
+      ) : (
+        <EmptyState message="No core routers detected. WireGuard tooling may not be installed." />
+      )}
     </div>
   );
 }

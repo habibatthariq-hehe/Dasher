@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { WireRouterPeer } from '../types';
 
 export function StatusBadge({ status }: { status: string }) {
   const styles: Record<string, string> = {
@@ -10,6 +11,7 @@ export function StatusBadge({ status }: { status: string }) {
     active: 'bg-emerald-900 text-emerald-300',
     inactive: 'bg-rose-900 text-rose-300',
     pending: 'bg-amber-900 text-amber-300',
+    backup: 'bg-amber-900 text-amber-300',
     connected: 'bg-emerald-900 text-emerald-300',
     disconnected: 'bg-rose-900 text-rose-300',
     never_connected: 'bg-slate-800 text-slate-300',
@@ -74,7 +76,7 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
         <button
           type="button"
           onClick={onRetry}
-          className="mt-3 text-xs text-indigo-300 underline underline-offset-2 hover:text-indigo-200"
+          className="mt-3 inline-flex min-h-[44px] items-center text-xs text-indigo-300 underline underline-offset-2 hover:text-indigo-200"
         >
           Retry
         </button>
@@ -134,18 +136,13 @@ export function TrafficChart({
 
 export function CoreCard({
   core,
-  onSelect,
 }: {
   core: { core_id: string; name: string; state: string; role: string; endpoint_type: string };
-  onSelect?: () => void;
 }) {
   const stateColor =
     core.state === 'online' ? 'bg-emerald-600' : core.state === 'offline' ? 'bg-rose-600' : 'bg-slate-600';
   return (
-    <article
-      className="rounded-md border border-slate-800 bg-slate-900 p-4 cursor-pointer hover:border-indigo-600/50 transition-colors"
-      onClick={onSelect}
-    >
+    <article className="rounded-md border border-slate-800 bg-slate-900 p-4">
       <div className="flex items-start justify-between mb-2">
         <h3 className="text-sm font-semibold text-slate-200">{core.name}</h3>
         <span className={`w-2 h-2 rounded-full ${stateColor}`} aria-hidden="true" />
@@ -168,32 +165,59 @@ export function CoreCard({
   );
 }
 
-export function TunnelStatus({ tunnel }: { tunnel: { state: string; name: string } }) {
-  const stateColor =
-    tunnel.state === 'active' ? 'text-emerald-400' : tunnel.state === 'inactive' ? 'text-rose-400' : 'text-amber-400';
+export function TunnelStatus({ tunnel }: { tunnel: { state: string } }) {
+  const dotColor =
+    tunnel.state === 'active'
+      ? 'bg-emerald-600'
+      : tunnel.state === 'inactive'
+        ? 'bg-rose-600'
+        : 'bg-amber-600';
+  const textColor =
+    tunnel.state === 'active'
+      ? 'text-emerald-400'
+      : tunnel.state === 'inactive'
+        ? 'text-rose-400'
+        : 'text-amber-400';
   return (
     <div className="flex items-center gap-2">
-      <span className="w-2 h-2 rounded-full" aria-hidden="true" />
-      <span className={`text-xs font-medium ${stateColor}`}>{tunnel.state}</span>
-      <span className="text-xs text-slate-400">{tunnel.name}</span>
+      <span className={`w-2 h-2 rounded-full ${dotColor}`} aria-hidden="true" />
+      <span className={`text-xs font-medium ${textColor}`}>{tunnel.state}</span>
     </div>
   );
 }
 
-export function PeerDetails({ peer }: { peer: { public_key: string; endpoint: string | null; state: string } }) {
+export function PeerDetails({ peer }: { peer: WireRouterPeer }) {
   return (
     <dl className="grid gap-2 text-xs text-slate-300">
-      <div className="flex justify-between">
+      <div className="flex justify-between gap-2">
         <dt className="text-slate-500">Public key</dt>
         <dd className="font-mono truncate max-w-[200px]">{peer.public_key}</dd>
       </div>
-      <div className="flex justify-between">
+      <div className="flex justify-between gap-2">
         <dt className="text-slate-500">Endpoint</dt>
         <dd className="font-mono">{peer.endpoint ?? 'none'}</dd>
       </div>
-      <div className="flex justify-between">
+      <div className="flex justify-between gap-2">
         <dt className="text-slate-500">State</dt>
-        <dd className="text-slate-300">{peer.state}</dd>
+        <dd>{peer.state.replace('_', ' ')}</dd>
+      </div>
+      <div className="flex justify-between gap-2">
+        <dt className="text-slate-500">Allowed IPs</dt>
+        <dd className="font-mono text-right">{peer.allowed_ips.join(', ') || 'none'}</dd>
+      </div>
+      <div className="flex justify-between gap-2">
+        <dt className="text-slate-500">Keepalive</dt>
+        <dd className="font-mono">{peer.persistent_keepalive ? `${peer.persistent_keepalive}s` : 'none'}</dd>
+      </div>
+      <div className="flex justify-between gap-2">
+        <dt className="text-slate-500">Handshake</dt>
+        <dd className="font-mono">{peer.last_handshake ?? 'never'}</dd>
+      </div>
+      <div className="flex justify-between gap-2">
+        <dt className="text-slate-500">RX / TX</dt>
+        <dd className="font-mono">
+          {peer.rx_bytes.toLocaleString()} / {peer.tx_bytes.toLocaleString()} B
+        </dd>
       </div>
     </dl>
   );

@@ -51,8 +51,10 @@ from ...security import (
 )
 from ...services import monitoring
 from ...services.agent_client import AgentError, call_agent
+from .wirerouter import router as wirerouter_router
 
 router = APIRouter()
+router.include_router(wirerouter_router)
 
 
 def _user_out(user: User) -> dict:

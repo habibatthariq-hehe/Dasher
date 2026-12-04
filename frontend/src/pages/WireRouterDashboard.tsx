@@ -2,22 +2,23 @@ import { useQuery } from '@tanstack/react-query';
 import { Card } from '../components/Ui';
 import { api } from '../services/api';
 import {
-  EmptyState,
   ErrorState as WRErrorState,
   LoadingState as WRLoadingState,
   MetricCard,
   StatusBadge,
+  TrafficChart,
 } from '../components/WireRouter';
 import type { WireRouterDashboardSummary } from '../types';
 
 export default function WireRouterDashboardPage() {
-  const { data, isPending, error } = useQuery({
+  const { data, isPending, error, refetch } = useQuery({
     queryKey: ['wirerouter-dashboard'],
     queryFn: api.wirerouterDashboard,
   });
 
   if (isPending) return <WRLoadingState label="Loading WireRouter dashboard…" />;
-  if (error instanceof Error) return <WRErrorState message={error.message} onRetry={() => {}} />;
+  if (error instanceof Error) return <WRErrorState message={error.message} onRetry={() => { void refetch(); }} />;
+  if (!data) return <WRLoadingState label="Loading WireRouter dashboard…" />;
 
   const summary = data as WireRouterDashboardSummary;
 
@@ -108,17 +109,7 @@ export default function WireRouterDashboardPage() {
           )}
         </Card>
 
-        <EmptyState
-          message="WireRouter configuration endpoints are not yet implemented in the backend."
-          action={
-            <button
-              type="button"
-              className="text-xs text-indigo-300 underline underline-offset-2 hover:text-indigo-200"
-            >
-              View API contract status
-            </button>
-          }
-        />
+        <TrafficChart label="WireGuard Traffic" rxBytes={summary.rx_bytes} txBytes={summary.tx_bytes} />
       </div>
     </div>
   );

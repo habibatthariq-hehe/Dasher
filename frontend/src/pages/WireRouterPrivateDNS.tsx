@@ -1,7 +1,22 @@
+import { useQuery } from '@tanstack/react-query';
 import { Card } from '../components/Ui';
-import { EmptyState } from '../components/WireRouter';
+import { api } from '../services/api';
+import {
+  EmptyState,
+  ErrorState as WRErrorState,
+  LoadingState as WRLoadingState,
+} from '../components/WireRouter';
 
 export default function WireRouterPrivateDNSPage() {
+  const { data, isPending, error } = useQuery({
+    queryKey: ['wirerouter-status'],
+    queryFn: api.wirerouterStatus,
+  });
+
+  if (isPending) return <WRLoadingState label="Loading WireGuard status…" />;
+  if (error instanceof Error) return <WRErrorState message={error.message} />;
+  if (!data) return <WRLoadingState label="Loading WireGuard status…" />;
+
   return (
     <div className="space-y-6">
       <header>
@@ -9,22 +24,19 @@ export default function WireRouterPrivateDNSPage() {
         <p className="mt-1 text-sm text-slate-400">Internal zones, DNS records, forwarders, and split-horizon configuration.</p>
       </header>
 
-      <Card title="DNS Configuration" subtitle="Recommended default: Hybrid DNS">
-        <div className="space-y-3">
-          <label className="block text-sm">
-            <span className="text-slate-300">Mode</span>
-            <select className="mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-indigo-600 focus:outline-none">
-              <option value="hybrid">Hybrid DNS</option>
-              <option value="split">Split Horizon</option>
-            </select>
-          </label>
-          <p className="text-xs text-slate-500">
-            An unrestricted public DNS resolver is not exposed.
-          </p>
-        </div>
+      <Card title="Backend Capability" subtitle="Read-only status">
+        <dl className="grid gap-2 text-sm">
+          <div className="flex justify-between">
+            <dt className="text-slate-500">WireGuard tooling</dt>
+            <dd className={data.available ? 'text-emerald-400' : 'text-rose-400'}>
+              {data.available ? 'available' : 'unavailable'}
+            </dd>
+          </div>
+          {data.reason && <p className="text-xs text-slate-500">{data.reason}</p>}
+        </dl>
       </Card>
 
-      <EmptyState message="Private DNS configuration endpoints are not yet implemented in the backend." />
+      <EmptyState message="Private DNS configuration endpoints are not implemented in the backend. No settings are applied from this page." />
     </div>
   );
 }

@@ -18,7 +18,7 @@ export default function WireRouterConfigHistoryPage() {
     <div className="space-y-6">
       <header>
         <h1 className="text-2xl font-semibold text-white">Configuration History</h1>
-        <p className="mt-1 text-sm text-slate-400">Revision list, configuration diffs, and rollback actions.</p>
+        <p className="mt-1 text-sm text-slate-400">WireRouter configuration revisions recorded in the backend audit log.</p>
       </header>
 
       <Card title="Revisions" subtitle={`${revisions.length} revision${revisions.length !== 1 ? 's' : ''}`}>
@@ -63,7 +63,7 @@ export default function WireRouterConfigHistoryPage() {
           </table>
         </div>
         <p className="mt-3 text-xs text-slate-500">
-          Secrets are always redacted from configuration diffs and revision summaries.
+          Diffs and rollback become available once WireRouter configuration changes exist. No secrets are stored in these records.
         </p>
       </Card>
     </div>

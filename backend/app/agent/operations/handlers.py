@@ -7,7 +7,7 @@ from ..ipc.operations.adapters.dns.bind9 import BIND9DNSServiceAdapter
 from ..ipc.operations.adapters.isc import ISCDHCPServiceAdapter
 from ..ipc.operations.systemd.service import SystemdServiceAdapter
 from ..ipc.protocol import AgentRequest
-from . import bind9, isc, kea, transaction
+from . import bind9, isc, kea, transaction, wireguard
 from .health import service_health
 
 ADAPTERS = {
@@ -91,6 +91,8 @@ def dispatch(settings: AgentSettings, request: AgentRequest) -> dict[str, object
         return isc.dispatch_isc(settings, request)
     if operation.startswith("dns.bind9."):
         return bind9.dispatch_bind9(settings, request)
+    if operation == "wirerouter.snapshot":
+        return wireguard.snapshot(settings)
     if operation == "systemd.status":
         return {"detected": ADAPTERS["systemd"].detect(), "status": ADAPTERS["systemd"].get_status()}
 

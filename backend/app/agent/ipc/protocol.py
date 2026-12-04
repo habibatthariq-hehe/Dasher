@@ -50,6 +50,7 @@ ALLOWED_OPERATIONS = frozenset({
     "dns.bind9.zone.delete",
     "systemd.status",
     "systemd.restart",
+    "wirerouter.snapshot",
 })
 
 
