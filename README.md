@@ -15,6 +15,7 @@ A web-based administration platform for Linux network services. Dasher Manager g
 | **System & Network** | Service status (systemd), interfaces, routes, resolvers, resource charts |
 | **DHCP** | Kea DHCPv4 **and** DHCPv6 subnets/pools/options/reservations, prefix delegation, subnet edit/delete, dry-run previews and paginated leases; ISC DHCP legacy v4 preview/apply (v6 read-only) with EOL warning |
 | **DNS** | BIND9 forward/reverse zones and A/AAAA/CNAME/MX/TXT/NS/PTR records with serial management |
+| **WireRouter** | WireGuard core router inventory, interfaces, tunnels, peers, routing tables, topology view, full tunnel/split tunnel modes, private DNS, multi-core failover, configuration history and audit (Admin + Operator roles) |
 | **Safety** | Preview → validate → backup → apply → verify → rollback, with a persisted transaction state machine |
 | **Security** | Argon2id passwords, cookie sessions + CSRF, rate limiting, RBAC, HTTPS option, full audit log |
 | **Agent** | Root service behind a Unix socket with `SO_PEERCRED` checks, operation allowlist, size/time limits |
@@ -83,7 +84,9 @@ Configuration is read from environment variables where useful — for example `D
 3. **DHCP** — view detected backend, list subnets, calculate a subnet (network, netmask, gateway, suggested pool), preview a change, then apply it. Reservations and leases are available. Both Kea families are supported.
 4. **DNS** — list zones and records, preview a record change (serial is bumped automatically), then apply. Reverse zones can be derived from a network.
 5. **Operations** — review recorded transaction states (including rollbacks); roll back by backup ID when needed.
-6. **Administration** (Administrator only) — manage users, sessions and scoped API tokens, change your password, inspect paginated audit logs, and edit non-secret settings.
+6. **WireRouter** (Administrator + Operator) — core router inventory, WireGuard interfaces, tunnels and peers, routing tables, topology view, full/split tunnel modes, private DNS, multi-core failover, configuration history.
+7. **Login History** (Administrator + Operator) — authentication sessions with created/expires timestamps and revocation.
+8. **Administration** (Administrator only) — manage users, sessions and scoped API tokens, change your password, inspect paginated audit logs, and edit non-secret settings.
 
 A typical safe change flow is: `POST /api/v1/dhcp/preview` → review the diff/candidate → `POST /api/v1/dhcp/apply` with the returned `candidate_id`. The same pattern applies to DNS via `/dns/zones/{zone}/records` and `/dns/apply`.
 
@@ -106,11 +109,13 @@ Tests run in temporary directories with an isolated agent; they never modify hos
 ## Documentation & status
 
 - [Running on Debian 12/13 (step-by-step)](docs/RUNNING_ON_DEBIAN.md)
-
+- [Frontend design system](frontend/DESIGN.md) — antislop design direction, palette, typography, component standards
+- [Frontend design (MikroTik-inspired NOC)](docs/FRONTEND-DESIGN.md) — layout model, color system, components, dashboard spec
+- [WireRouter UI/UX specification](frontend/WireRouter-Design.md) — WireGuard core routers, tunnels, peers, topology, routing, full tunnel, private DNS, multi-core failover
 - [Project specification](docs/PROJECT_SPEC.md)
 - [Technical design](docs/TECHNICAL_DESIGN.md)
 - [Architecture diagram](docs/ARCHITECTURE.md)
-- [Remaining work plan](REMAINING_WORK_PLAN.md)
-- [Progress log](progress.md)
+- [Remaining work plan](docs/REMAINING_WORK_PLAN.md)
+- [Progress log](docs/progress.md)
 
-Milestones M1–M12 are implemented and verified. Build the package with `make deb` (see [packaging/README.md](packaging/README.md)).
+Milestones M1–M12 are implemented and verified. The WireRouter module (WireGuard core routers, interfaces, tunnels, peers, routing, topology, full tunnel, private DNS, multi-core failover, configuration history) has been added to the frontend; backend API endpoints for `/wirerouter/*` are planned but not yet implemented. Build the package with `make deb` (see [packaging/README.md](packaging/README.md)).

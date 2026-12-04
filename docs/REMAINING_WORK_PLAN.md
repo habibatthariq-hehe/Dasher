@@ -1,6 +1,6 @@
 # Dasher Manager — Project Plan & Roadmap
 
-**Document status:** living plan — updated after milestones M1–M12 were implemented and verified.
+**Document status:** living plan — updated after milestones M1–M12 were implemented and verified, and after the WireRouter frontend module was added.
 **Reference specs:** [docs/PROJECT_SPEC.md](docs/PROJECT_SPEC.md), [docs/TECHNICAL_DESIGN.md](docs/TECHNICAL_DESIGN.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [progress.md](progress.md).
 
 ## 1. Current state
@@ -24,7 +24,9 @@ Milestones M1–M12 are complete and verified:
 
 Additional work: UI-to-API wiring (DHCP/DNS/Operations pages) and an adoption-token deletion workflow.
 
-**Verification baseline:** `make test` (123 passing), `make test-frontend` (8 Vitest tests), `make lint` (clean), `make build` (frontend builds with split chart bundle), `make deb` (package tree staging), `make deb-verify` (7 packaging tests), Alembic upgrade/downgrade verified. The `.deb` was installed on a Debian 13 VM and preview-tested against real Kea, ISC and BIND9; remove, default purge and explicit data purge were verified there.
+**Frontend (post-MVP):** WireRouter module (10 pages under `/wirerouter/*`), Login History page (`/sessions`), System Health dashboard card, antislop design system applied across all pages, `frontend/DESIGN.md` created.
+
+**Verification baseline:** `make test` (123 passing), `make test-frontend` (11 Vitest tests), `make lint` (clean), `make build` (frontend builds with split chart bundle), `make deb` (package tree staging), `make deb-verify` (7 packaging tests), Alembic upgrade/downgrade verified. The `.deb` was installed on a Debian 13 VM and preview-tested against real Kea, ISC and BIND9; remove, default purge and explicit data purge were verified there.
 
 ## 2. Guiding principles (unchanged)
 
@@ -79,8 +81,9 @@ These are enhancements beyond the current MVP commitment, ordered by suggested p
 - **Prometheus endpoint — implemented.** `/metrics` exposes CPU, load, memory, swap and disk gauges.
 
 ### P3 — Platform extensions (from the spec's future list)
-- nftables firewall manager, NAT/port forwarding, WireGuard manager, VLAN management.
+- nftables firewall manager, NAT/port forwarding, VLAN management.
 - Multi-server agent architecture, network topology visualization, notification system, plugin SDK.
+- WireRouter backend API (`/wirerouter/*` endpoints) — frontend module is complete (10 pages, types, API stubs) but backend routes are not yet implemented. This is the next blocker for full WireRouter functionality.
 - Each extension must preserve the agent boundary and adapter model established in v1.0.
 
 ## 5. Suggested execution order

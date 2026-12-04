@@ -127,6 +127,20 @@ Adapter contract (abstract class `ServiceAdapter`): `detect`, `get_status`, `get
 - Validation, zone creation, records, apply, reload.
 - Safety rules: validate names/records, prevent duplicates, safe increment, preserve unsupported directives.
 
+## 7. WireRouter Architecture (WireGuard)
+- Core routers: inventory with state (online/offline), role (primary/secondary/member), endpoint type (public IPv4, NAT VPS, IPv6, private), provider, location, capabilities.
+- Interfaces: WireGuard interface list with listen port, address, MTU, peer count, public key status (never expose private key), RX/TX counters.
+- Tunnels: tunnel state (active/inactive/pending), local interface, remote endpoint, peers, RX/TX, last handshake.
+- Peers: public key, endpoint, allowed IPs, persistent keepalive, state (connected/disconnected), RX/TX, routes.
+- Routing: route table with destination, gateway, interface, core, metric, state (active/inactive/backup), primary flag.
+- Topology: hub & spoke, full mesh, custom; nodes and links with connection health; zoom and pan; accessible table alternative.
+- Full Tunnel: disabled / split tunnel / full tunnel modes; IPv4/IPv6 settings; gateway selection; Active-Standby HA; kill-switch policy; client DNS policy; client profile export.
+- Private DNS: DNS server list, primary/secondary, internal zones, DNS records, forwarders, split-horizon, client DNS policy, DNS diagnostics, health monitoring. Recommended default: Hybrid DNS.
+- Multi-Core & Failover: core membership, primary/secondary roles, core health, inter-core connectivity, failover policy, route preference, recovery policy, failover event history.
+- Configuration History & Audit Log: revision list, configuration diff, operator, timestamp, apply result, rollback action, audit events. Secrets always redacted.
+- Critical configuration workflow: Edit → Validate → Preview → Backup → Apply → Verify → Confirm or Rollback. Reusable UI components for validation results, preview, diff, apply progress, verification results, commit-confirm countdown, rollback confirmation.
+- Backend API: Not yet implemented. Frontend typed stubs point to planned `/wirerouter/*` routes.
+
 ## 7. Configuration Transaction Engine
 ```
 CREATED → VALIDATING → PREVIEW_READY → BACKUP_CREATED → APPLYING → VERIFYING
@@ -167,6 +181,8 @@ Tables:
 ## 11. Frontend Design
 Main navigation:
 - Dashboard, System (overview, services, logs), Network (interfaces, routes, resolver), DHCP (overview, subnets, pools, reservations, leases), DNS (overview, zones, records), Operations (pending, history, backups), Administration (users, settings, audit logs).
+- WireRouter (Administrator + Operator): Overview/Dashboard, Core Routers, Interfaces, Tunnels & Peers, Routing, Topology, Full Tunnel, Private DNS, Multi-Core & Failover, Configuration History.
+- Login History (Administrator + Operator): authentication session list with revocation.
 - Principles: responsive, consistent nav, clear status indicators, confirmation for destructive ops, visible validation errors, config diff preview, accessible forms, read-only vs modifying distinction.
 
 ## 12. Security Architecture

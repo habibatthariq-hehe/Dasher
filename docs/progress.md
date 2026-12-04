@@ -3,7 +3,7 @@
 **Project:** Dasher Manager (open-source Linux server administration platform)  
 **Repo:** `/home/yusuf/Projects/Dasher`  
 **Git branch:** `master`  
-**Last updated:** Post-MVP hardening session — P2/P3 improvements implemented, `.deb` install/remove/purge verified on a Debian 13 VM; changes are uncommitted in the working tree.  
+**Last updated:** WireRouter frontend module implemented — 10 new WireGuard management pages, Login History page, System Health dashboard card, antislop design system applied across all frontend pages; changes committed as `cea0607` and `6a1ad25`.  
 
 ## Session summary
 
@@ -13,6 +13,8 @@ Every milestone (M1–M12) was inspected, debugged, fixed and verified in the or
 
 | Commit | Description |
 |---|---|
+| `6a1ad25` | Move docs to docs/, add FRONTEND-DESIGN.md and WireRouter-Design.md, remaining project changes |
+| `cea0607` | Frontend: antislop design system + WireRouter module (29 files, +2625/−221) |
 | `4af3d76` | M1–M11 with full stack integration (141 files, +11,188/−829) |
 | `1f6bfa4` | Step-by-step Debian run guide (`docs/RUNNING_ON_DEBIAN.md`) |
 | `bcb38bd` | M12 Debian packaging (23 files, +480/−11) |
@@ -46,6 +48,10 @@ Every milestone (M1–M12) was inspected, debugged, fixed and verified in the or
 | Version-aware validators, post-apply health, Kea v6 prefix delegation | Done |
 | Multi-file transactions, dry-run flag, crash recovery | Done |
 | Pagination, JSON audit export, Prometheus metrics, chart code-splitting | Done |
+| WireRouter frontend module (core routers, interfaces, tunnels, peers, routing, topology, full tunnel, private DNS, failover, config history) | Done (frontend only; `/wirerouter/*` backend endpoints not yet implemented) |
+| Login History page (Administrator + Operator) | Done |
+| System Health dashboard card | Done |
+| Antislop design system applied to all frontend pages | Done |
 
 ## Changes made (by milestone)
 
@@ -165,6 +171,26 @@ Every milestone (M1–M12) was inspected, debugged, fixed and verified in the or
 - Added the Administration UI: users, sessions, scoped API tokens, password change, paginated audit logs and non-secret settings. Added `GET /auth/users` and `GET /settings` to support it.
 - Verified the built `.deb` on a Debian 13 VM: install, services active, health OK, remove, default purge (data preserved), and `DASHER_PURGE_DATA=1` purge (data removed).
 
+## Post-MVP — Frontend: Antislop design system + WireRouter module
+
+- **Antislop design system:** Applied `antislop` (during mode) across all frontend pages. Created `frontend/DESIGN.md` with palette (slate/indigo/emerald/rose), typography rules, dials (ENERGY 1 / RHYTHM 2 / MOTION 1), and component standards. Removed all em dash characters (R-02), guarded non-null assertions to prevent runtime crashes, added `aria-label` to icon-only buttons (R-39). Added `CustomTooltip` to replace the white-background Recharts default on the Dashboard CPU chart.
+- **System Health card:** New card on the Dashboard showing overall health (Healthy/Degraded/Unhealthy based on CPU/memory/disk thresholds) with DNS, routing, and inter-core status badges.
+- **Login History page:** New `/sessions` page showing authentication sessions with created/expires timestamps, Active/Expired status, and revocation (Administrator revokes; Operator views). Accessible to Administrator and Operator roles.
+- **WireRouter module:** 10 new frontend pages under `/wirerouter/*`:
+  - Dashboard (Overview) — core counts, tunnel/peer stats, health indicators, alerts
+  - Core Routers — core inventory with state, role, endpoint type
+  - Interfaces — table with state, listen port, address, MTU, peer count, RX/TX
+  - Tunnels & Peers — tunnel status, peer details with public key, endpoint, allowed IPs
+  - Routing — route table with destination, gateway, metric, state, primary flag
+  - Topology — SVG graph view with accessible table alternative, zoom controls
+  - Full Tunnel — mode selection (disabled/split/full), Active-Standby HA
+  - Private DNS — hybrid/split horizon DNS configuration
+  - Multi-Core & Failover — failover state, primary/secondary, event history
+  - Configuration History — revision list with operator, timestamp, apply result
+- **WireRouter types & API stubs:** Added typed TypeScript types and API service stubs pointing to planned `/wirerouter/*` routes (backend endpoints not yet implemented).
+- **Navigation:** Integrated WireRouter section into sidebar navigation with Administrator/Operator role-based access.
+- **Backend API for WireRouter:** Not yet implemented — frontend stubs will throw `ApiError` until backend `/wirerouter/*` routes are added.
+
 ## Bugs found and fixed (highlights)
 
 - M2: Alembic created no tables; invalid `Depends()` signatures; circular adapter imports.
@@ -186,7 +212,7 @@ Every milestone (M1–M12) was inspected, debugged, fixed and verified in the or
 ```bash
 make test         # 123 tests pass (unit + integration + security + packaging)
 make test-unit    # passes even without frontend/dist
-make test-frontend # 8 Vitest tests (CSRF headers, safe rendering)
+make test-frontend # 11 Vitest tests (CSRF headers, safe rendering)
 make lint         # ruff clean
 make build        # frontend type-check + Vite build
 make deb          # stages complete package tree (dpkg-deb builds .deb on Debian)
@@ -211,8 +237,9 @@ See `docs/RUNNING_ON_DEBIAN.md` for the complete walkthrough.
 
 ## Known notes / remaining work
 
-- All milestones M1–M12 and the post-MVP P1/P2 items are implemented; current work is uncommitted.
+- All milestones M1–M12 and the post-MVP P1/P2 items are implemented; changes committed as `cea0607` and `6a1ad25`.
+- WireRouter frontend module is complete but backend `/wirerouter/*` API endpoints are not yet implemented — frontend stubs throw `ApiError` until backend routes are added.
 - Debian 12 and 13 are both verified with the current package: install, services, health, API smoke tests, remove, default purge and explicit data purge all pass on each. The package provisions Python dependencies in a bundled venv and serves the compiled UI at port 8000.
 - Non-blocking: Vite warns about a ~651 KB JS chunk (Recharts); `datetime.utcnow()` deprecation warnings; Kea config rewrites drop comments (values are preserved), making the first structured diff large.
 - The VM sudo password was passed on the command line for Ansible; rotate it if the VM is anyone else's.
-- See `REMAINING_WORK_PLAN.md` for the post-MVP improvement backlog (diff previews, further adapter depth, observability, platform extensions).
+- See `REMAINING_WORK_PLAN.md` for the post-MVP improvement backlog (WireRouter backend API, diff previews, further adapter depth, observability, platform extensions).
