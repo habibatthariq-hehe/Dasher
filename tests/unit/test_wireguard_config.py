@@ -106,3 +106,11 @@ class WireGuardConfigTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class EmptyAllowedIPsTest(unittest.TestCase):
+    def test_empty_allowed_ips_omits_line(self):
+        cfg = parse_wg("[Interface]\nPrivateKey = X\n")
+        cfg.add_peer(WgPeer(public_key="B" * 43 + "=", allowed_ips=[]))
+        out = cfg.render()
+        self.assertIn("PublicKey = " + "B" * 43 + "=", out)
+        self.assertNotIn("AllowedIPs", out)

@@ -167,7 +167,7 @@ def _peer_from_section(section: WgSection) -> WgPeer:
 def _apply_peer_to_section(section: WgSection, peer: WgPeer) -> None:
     section.set("PublicKey", peer.public_key)
     section.set("PresharedKey", peer.preshared_key)
-    section.set("AllowedIPs", ", ".join(peer.allowed_ips))
+    section.set("AllowedIPs", ", ".join(peer.allowed_ips) if peer.allowed_ips else None)
     section.set("Endpoint", peer.endpoint)
     section.set("PersistentKeepalive", None if peer.persistent_keepalive is None else str(peer.persistent_keepalive))
     for key, value in peer.extra:
@@ -178,7 +178,7 @@ def _update_peer_section(section: WgSection, fields: dict) -> None:
     if fields.get("endpoint", ...) is not ...:
         section.set("Endpoint", fields["endpoint"])
     if fields.get("allowed_ips", ...) is not ...:
-        section.set("AllowedIPs", ", ".join(fields["allowed_ips"] or []))
+        section.set("AllowedIPs", ", ".join(fields["allowed_ips"] or []) or None)
     if fields.get("persistent_keepalive", ...) is not ...:
         section.set("PersistentKeepalive",
                     None if fields["persistent_keepalive"] is None else str(fields["persistent_keepalive"]))

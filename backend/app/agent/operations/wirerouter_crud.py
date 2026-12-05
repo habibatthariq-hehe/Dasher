@@ -5,7 +5,9 @@ from __future__ import annotations
 import ipaddress
 import os
 import re
+import stat
 import tempfile
+import threading
 from pathlib import Path
 
 from ..ipc.protocol import AgentError
@@ -17,6 +19,14 @@ IFACE_RE = re.compile(r"^[A-Za-z0-9_=+.-]{1,15}$")
 RESERVED_INTERFACES = {"all", "default"}
 DEFAULT_WIREGUARD_DIR = "/etc/wireguard"
 
+_LOCKS: dict[str, threading.RLock] = {}
+_LOCKS_GUARD = threading.Lock()
+
+
+def _iface_lock(name: str) -> threading.RLock:
+    with _LOCKS_GUARD:
+        return _LOCKS.setdefault(name, threading.RLock())
+
 
 # ---------------------------------------------------------------- validation
 def validate_interface_name(name: object) -> str:
@@ -24,6 +34,8 @@ def validate_interface_name(name: object) -> str:
         raise ValueError("interface name is required")
     if not IFACE_RE.fullmatch(name):
         raise ValueError("invalid interface name (1-15 chars, [A-Za-z0-9_=+.-], no '/', no spaces)")
+    if any(c in name for c in ("\n", "\r", "#", " ")):
+        raise ValueError("invalid interface name")
     if ".." in name or name.startswith("."):
         raise ValueError("invalid interface name")
     if name.lower() in RESERVED_INTERFACES:
@@ -126,6 +138,8 @@ def validate_endpoint(value: object) -> str | None:
         raise ValueError("endpoint port must be 1-65535")
     if not host:
         raise ValueError("endpoint host is required")
+    if any(c.isspace() or c == "#" for c in host) or any(c in host for c in ("\n", "\r")):
+        raise ValueError("endpoint host must not contain whitespace or '#'")
     return text
 
 
@@ -156,10 +170,18 @@ def genkey() -> tuple[str, str]:
 
 
 # ---------------------------------------------------------------- safe apply
+def _write_preserve(conf: Path, content: str) -> None:
+    try:
+        st = conf.stat()
+        write_atomic(conf, content, mode=stat.S_IMODE(st.st_mode), uid=st.st_uid, gid=st.st_gid)
+    except FileNotFoundError:
+        write_atomic(conf, content, mode=0o600)
+
+
 def _apply_syncconf(interface: str, conf_path: Path) -> None:
     strip = wireguard._run(["wg-quick", "strip", str(conf_path)])
     if strip is None or strip.returncode != 0:
-        raise AgentError("invalid_parameters", "wg-quick strip failed; config not applied")
+        raise AgentError("internal_error", "wg-quick strip failed; config not applied")
     stripped = strip.stdout or ""
     fd, tmp = tempfile.mkstemp(prefix=".wgstrip-", dir=str(conf_path.parent))
     try:
@@ -191,7 +213,7 @@ def _public_from_private(private: str) -> str | None:
     return result.stdout.strip() or None
 
 
-def interface_create(settings: object, params: dict) -> dict:
+def _interface_create_inner(settings: object, params: dict) -> dict:
     name = validate_interface_name(params.get("name"))
     listen_port = validate_port(params.get("listen_port", 51820))
     address = params.get("address")
@@ -244,7 +266,7 @@ def interface_create(settings: object, params: dict) -> dict:
     }
 
 
-def interface_update(settings: object, params: dict) -> dict:
+def _interface_update_inner(settings: object, params: dict) -> dict:
     name = validate_interface_name(params.get("interface_id") or params.get("name"))
     conf = conf_path(settings, name)
     if not conf.exists():
@@ -264,7 +286,7 @@ def interface_update(settings: object, params: dict) -> dict:
     backup_path = backup(conf)
     try:
         new_text = _render_update(original_text, name, listen_port, address_provided, address, mtu_provided, mtu)
-        write_atomic(conf, new_text, mode=0o600)
+        _write_preserve(conf, new_text)
         _apply_syncconf(name, conf)
         if address_provided:
             wireguard._run(["ip", "address", "flush", "dev", name])
@@ -277,7 +299,11 @@ def interface_update(settings: object, params: dict) -> dict:
             raise AgentError("internal_error", "wg verify failed after update")
     except Exception:
         restore(backup_path, conf)
-        wireguard._run(["wg", "syncconf", name, _stripped_temp(conf)])  # best-effort reapply original
+        try:
+            _apply_syncconf(name, conf)  # restore runtime (wg) from backed-up config
+            _restore_kernel_address_mtu(name, original_text)  # restore kernel Address/MTU
+        except Exception:
+            pass
         backup_path.unlink(missing_ok=True)
         raise
     backup_path.unlink(missing_ok=True)
@@ -292,6 +318,23 @@ def interface_update(settings: object, params: dict) -> dict:
     }
 
 
+def interface_create(settings: object, params: dict) -> dict:
+    name = validate_interface_name(params.get("name"))
+    with _iface_lock(name):
+        return _interface_create_inner(settings, params)
+
+
+def interface_update(settings: object, params: dict) -> dict:
+    name = validate_interface_name(params.get("interface_id") or params.get("name"))
+    with _iface_lock(name):
+        return _interface_update_inner(settings, params)
+
+
+def interface_delete(settings: object, params: dict) -> dict:
+    name = validate_interface_name(params.get("interface_id") or params.get("name"))
+    with _iface_lock(name):
+        return _interface_delete_inner(settings, params)
+
 def _render_update(original_text, name, listen_port, address_provided, address, mtu_provided, mtu):
     from .wireguard_config import parse_wg
     cfg = parse_wg(original_text)
@@ -305,14 +348,6 @@ def _render_update(original_text, name, listen_port, address_provided, address, 
     if mtu_provided:
         section.set("MTU", None if mtu is None else str(mtu))
     return cfg.render()
-
-
-def _stripped_temp(conf: Path) -> str:
-    result = wireguard._run(["wg-quick", "strip", str(conf)])
-    fd, tmp = tempfile.mkstemp(prefix=".wgstrip-", dir=str(conf.parent))
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write((result.stdout if result else "") or "")
-    return tmp
 
 
 def _read_private_key(conf: Path) -> str:
@@ -331,20 +366,34 @@ def _read_listen_port(conf: Path) -> int:
         return 0
 
 
-def interface_delete(settings: object, params: dict) -> dict:
+def _interface_delete_inner(settings: object, params: dict) -> dict:
     name = validate_interface_name(params.get("interface_id") or params.get("name"))
     conf = conf_path(settings, name)
     if not conf.exists():
         raise AgentError("not_found", f"interface {name} not found")
     backup_path = backup(conf)
-    wireguard._run(["wg-quick", "down", name])  # best-effort
-    result = wireguard._run(["ip", "link", "del", name])
-    if result is not None and result.returncode != 0:
-        # interface may not be present at runtime; still remove config
-        pass
-    conf.unlink(missing_ok=True)
+    # Safe delete: no `wg-quick down` (runs config hooks/shell + hardcodes /etc/wireguard). Use ip link del.
+    try:
+        result = wireguard._run(["ip", "link", "del", name])
+        if result is None or result.returncode != 0:
+            raise AgentError("internal_error", "ip link del failed")
+        conf.unlink(missing_ok=True)
+        if not _verify_link_removed(name):
+            raise AgentError("internal_error", "interface still present after delete")
+    except Exception:
+        restore(backup_path, conf)
+        _reapply_original(conf)  # restore runtime from backed-up config
+        backup_path.unlink(missing_ok=True)
+        raise
     backup_path.unlink(missing_ok=True)
     return {"interface_id": name, "name": name, "deleted": True}
+
+
+def _verify_link_removed(name: str) -> bool:
+    result = wireguard._run(["ip", "link", "show", name])
+    if result is None:
+        return True  # can't check; trust ip link del
+    return result.returncode != 0
 
 
 # ---------------------------------------------------------------- peer CRUD
@@ -359,7 +408,7 @@ def _load_conf(settings: object, interface: str) -> tuple[Path, "object", str]:
     return conf, parse_wg(original), original
 
 
-def peer_create(settings: object, params: dict) -> dict:
+def _peer_create_inner(settings: object, params: dict) -> dict:
     from .wireguard_config import WgPeer
 
     interface = params.get("interface_id") or params.get("interface")
@@ -370,8 +419,8 @@ def peer_create(settings: object, params: dict) -> dict:
     allowed_ips = validate_allowed_ips(params.get("allowed_ips", []))
     keepalive = validate_keepalive(params.get("persistent_keepalive"))
     name = params.get("name")
-    if name is not None and not isinstance(name, str):
-        raise ValueError("name must be a string")
+    if name is not None and (not isinstance(name, str) or any(c in name for c in ("\n", "\r", "#"))):
+        raise ValueError("name must be a single-line string without '#'")
     if cfg.find_peer(public_key) is not None:
         raise AgentError("conflict", f"peer {public_key} already exists")
 
@@ -380,14 +429,16 @@ def peer_create(settings: object, params: dict) -> dict:
     backup_path = backup(conf)
     try:
         cfg.add_peer(peer)
-        write_atomic(conf, cfg.render(), mode=0o600)
+        _write_preserve(conf, cfg.render())
         _apply_syncconf(conf.stem, conf)
         if not _verify(conf.stem):
             raise AgentError("internal_error", "wg verify failed after peer create")
     except Exception:
-        restore(backup_path, conf)
-        _reapply_original(conf)
-        backup_path.unlink(missing_ok=True)
+        try:
+            restore(backup_path, conf)
+            _reapply_original(conf)
+        finally:
+            backup_path.unlink(missing_ok=True)
         raise
     backup_path.unlink(missing_ok=True)
     return {
@@ -404,7 +455,7 @@ def peer_create(settings: object, params: dict) -> dict:
     }
 
 
-def peer_update(settings: object, params: dict) -> dict:
+def _peer_update_inner(settings: object, params: dict) -> dict:
     interface = params.get("interface_id") or params.get("interface")
     peer_id = params.get("peer_id") or params.get("public_key")
     conf, cfg, original = _load_conf(settings, interface)
@@ -426,21 +477,23 @@ def peer_update(settings: object, params: dict) -> dict:
     if "preshared_key" in params:
         fields["preshared_key"] = validate_optional_key(params["preshared_key"], "preshared_key")
     if "name" in params:
-        if params["name"] is not None and not isinstance(params["name"], str):
-            raise ValueError("name must be a string")
+        if params["name"] is not None and (not isinstance(params["name"], str) or any(c in params["name"] for c in ("\n", "\r", "#"))):
+            raise ValueError("name must be a single-line string without '#'")
         fields["name"] = params["name"]
 
     backup_path = backup(conf)
     try:
         cfg.update_peer(peer_id, **fields)
-        write_atomic(conf, cfg.render(), mode=0o600)
+        _write_preserve(conf, cfg.render())
         _apply_syncconf(conf.stem, conf)
         if not _verify(conf.stem):
             raise AgentError("internal_error", "wg verify failed after peer update")
     except Exception:
-        restore(backup_path, conf)
-        _reapply_original(conf)
-        backup_path.unlink(missing_ok=True)
+        try:
+            restore(backup_path, conf)
+            _reapply_original(conf)
+        finally:
+            backup_path.unlink(missing_ok=True)
         raise
     backup_path.unlink(missing_ok=True)
     updated = cfg.find_peer(peer_id)
@@ -456,7 +509,7 @@ def peer_update(settings: object, params: dict) -> dict:
     }
 
 
-def peer_delete(settings: object, params: dict) -> dict:
+def _peer_delete_inner(settings: object, params: dict) -> dict:
     interface = params.get("interface_id") or params.get("interface")
     peer_id = validate_key(params.get("peer_id") or params.get("public_key"), "peer_id")
     conf, cfg, original = _load_conf(settings, interface)
@@ -465,25 +518,68 @@ def peer_delete(settings: object, params: dict) -> dict:
     backup_path = backup(conf)
     try:
         cfg.remove_peer(peer_id)
-        write_atomic(conf, cfg.render(), mode=0o600)
+        _write_preserve(conf, cfg.render())
         _apply_syncconf(conf.stem, conf)
         if not _verify(conf.stem):
             raise AgentError("internal_error", "wg verify failed after peer delete")
     except Exception:
-        restore(backup_path, conf)
-        _reapply_original(conf)
-        backup_path.unlink(missing_ok=True)
+        try:
+            restore(backup_path, conf)
+            _reapply_original(conf)
+        finally:
+            backup_path.unlink(missing_ok=True)
         raise
     backup_path.unlink(missing_ok=True)
     return {"peer_id": peer_id, "interface_id": conf.stem, "deleted": True}
 
 
+
+def peer_create(settings: object, params: dict) -> dict:
+    interface = params.get("interface_id") or params.get("interface")
+    with _iface_lock(str(interface)):
+        return _peer_create_inner(settings, params)
+
+
+def peer_update(settings: object, params: dict) -> dict:
+    interface = params.get("interface_id") or params.get("interface")
+    with _iface_lock(str(interface)):
+        return _peer_update_inner(settings, params)
+
+
+def peer_delete(settings: object, params: dict) -> dict:
+    interface = params.get("interface_id") or params.get("interface")
+    with _iface_lock(str(interface)):
+        return _peer_delete_inner(settings, params)
+
+
+def _restore_kernel_address_mtu(name: str, original_text: str) -> None:
+    from .wireguard_config import parse_wg
+    section = parse_wg(original_text).find_interface()
+    if section is None:
+        return
+    orig_addr = section.get("Address")
+    orig_mtu = section.get("MTU")
+    wireguard._run(["ip", "address", "flush", "dev", name])
+    if orig_addr:
+        wireguard._run(["ip", "address", "add", orig_addr, "dev", name])
+    link = ["ip", "link", "set", "dev", name]
+    if orig_mtu:
+        link += ["mtu", orig_mtu]
+    link.append("up")
+    wireguard._run(link)
+
 def _reapply_original(conf: Path) -> None:
+    name = conf.stem
     result = wireguard._run(["wg-quick", "strip", str(conf)])
+    if result is None or result.returncode != 0:
+        return
+    check = wireguard._run(["ip", "link", "show", name])
+    if check is None or check.returncode != 0:
+        wireguard._run(["ip", "link", "add", "dev", name, "type", "wireguard"])  # best-effort re-add
     fd, tmp = tempfile.mkstemp(prefix=".wgstrip-", dir=str(conf.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write((result.stdout if result else "") or "")
-        wireguard._run(["wg", "syncconf", conf.stem, tmp])  # best-effort restore runtime
+            handle.write(result.stdout or "")
+        wireguard._run(["wg", "syncconf", name, tmp])  # best-effort restore runtime
     finally:
         Path(tmp).unlink(missing_ok=True)

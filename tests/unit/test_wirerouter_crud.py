@@ -1,4 +1,5 @@
 import json
+import stat
 import subprocess
 import tempfile
 import unittest
@@ -194,6 +195,8 @@ def _wg_mock_factory(priv=KEY_A, pub=KEY_B, fail_syncconf=False, fail_ip=False):
         if argv[:2] == ["wg", "show"]:
             return _completed(stdout="interface: x\n")
         if argv[0] == "ip":
+            if argv[1:3] == ["link", "show"]:
+                return _completed(returncode=1)  # not present (removed)
             return _completed(returncode=1, stderr="ipfail") if fail_ip else _completed()
         return _completed()
     return fake_run
@@ -628,3 +631,68 @@ class WireRouterApiCrudTest(unittest.TestCase):
                 topology={}, failover={"state": "unknown"}, available=True, reason=None)):
             self.assertEqual(self.client.get("/api/v1/wirerouter/dashboard").status_code, 200)
             self.assertEqual(self.client.get("/api/v1/wirerouter/cores").status_code, 200)
+
+class ReviewFixesTest(unittest.TestCase):
+    def test_empty_allowed_ips_omits_line_agent(self):
+        with tempfile.TemporaryDirectory() as d:
+            conf = Path(d) / "wg0.conf"
+            conf.write_text("[Interface]\nPrivateKey = " + KEY_A + "\n", encoding="utf-8")
+            with patch.object(wireguard, "_run", side_effect=_wg_mock_factory()):
+                peer_create(_settings(d), {"interface_id": "wg0", "public_key": KEY_B, "allowed_ips": []})
+            self.assertNotIn("AllowedIPs", conf.read_text(encoding="utf-8"))
+
+    def test_interface_delete_no_wg_quick_down_and_502_rollback(self):
+        with tempfile.TemporaryDirectory() as d:
+            conf = Path(d) / "wg0.conf"
+            conf.write_text("[Interface]\nPrivateKey = X\n", encoding="utf-8")
+            calls = []
+            def fake(argv, *a, **k):
+                calls.append(argv)
+                if argv[0] == "ip" and argv[1:3] == ["link", "del"]:
+                    return _completed(returncode=1, stderr="fail")
+                if argv[0] == "ip" and argv[1:3] == ["link", "show"]:
+                    return _completed(returncode=1)
+                if argv[:2] == ["wg-quick", "strip"]:
+                    return _completed(stdout="[Interface]\nPrivateKey = X\n")
+                return _completed()
+            with patch.object(wireguard, "_run", side_effect=fake):
+                with self.assertRaises(AgentError) as cm:
+                    interface_delete(_settings(d), {"interface_id": "wg0"})
+            self.assertEqual(cm.exception.code, "internal_error")
+            self.assertNotIn(["wg-quick", "down", "wg0"], calls)
+            self.assertTrue(any(c[:3] == ["ip", "link", "del"] for c in calls))
+            self.assertTrue(conf.exists())  # restored
+
+    def test_wg_quick_strip_failure_is_502_not_422(self):
+        with tempfile.TemporaryDirectory() as d:
+            conf = Path(d) / "wg0.conf"
+            conf.write_text("[Interface]\nPrivateKey = X\n", encoding="utf-8")
+            def fake(argv, *a, **k):
+                if argv[:2] == ["wg-quick", "strip"]:
+                    return _completed(returncode=1, stderr="bad")
+                return _completed()
+            with patch.object(wireguard, "_run", side_effect=fake):
+                with self.assertRaises(AgentError) as cm:
+                    _apply_syncconf("wg0", conf)
+            self.assertEqual(cm.exception.code, "internal_error")
+
+    def test_peer_update_rejects_newline_and_hash_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            conf = Path(d) / "wg0.conf"
+            conf.write_text("[Interface]\nPrivateKey = X\n[Peer]\nPublicKey = " + KEY_B + "\nAllowedIPs = 10.0.0.2/32\n", encoding="utf-8")
+            with patch.object(wireguard, "_run", side_effect=_wg_mock_factory()):
+                with self.assertRaises(ValueError):
+                    peer_update(_settings(d), {"interface_id": "wg0", "peer_id": KEY_B, "name": "x\nAllowedIPs = 0.0.0.0/0"})
+
+    def test_peer_create_preserves_mode_and_owner(self):
+        with tempfile.TemporaryDirectory() as d:
+            conf = Path(d) / "wg0.conf"
+            conf.write_text("[Interface]\nPrivateKey = X\n", encoding="utf-8")
+            os.chmod(conf, 0o640)
+            st0 = conf.stat()
+            with patch.object(wireguard, "_run", side_effect=_wg_mock_factory()):
+                peer_create(_settings(d), {"interface_id": "wg0", "public_key": KEY_B, "allowed_ips": []})
+            st1 = conf.stat()
+            self.assertEqual(stat.S_IMODE(st1.st_mode), 0o640)
+            self.assertEqual(st1.st_uid, st0.st_uid)
+            self.assertEqual(st1.st_gid, st0.st_gid)

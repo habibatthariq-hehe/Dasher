@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..agent.operations.wirerouter_crud import (
     validate_address,
@@ -46,6 +46,7 @@ class WireRouterInterfaceCreate(BaseModel):
 
 
 class WireRouterInterfaceUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     listen_port: int | None = None
     address: str | None = None
     mtu: int | None = None
@@ -107,6 +108,7 @@ class WireRouterPeerCreate(BaseModel):
 
 
 class WireRouterPeerUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     preshared_key: str | None = None
     endpoint: str | None = None
     allowed_ips: list[str] | None = None

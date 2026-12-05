@@ -67,3 +67,12 @@ class WireRouterSchemaTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PublicKeyImmutableTest(unittest.TestCase):
+    def test_peer_update_rejects_public_key_422(self):
+        with self.assertRaises(ValidationError):
+            WireRouterPeerUpdate(public_key=KEY_B, endpoint="h:1")  # type: ignore[call-arg]
+    def test_interface_update_rejects_name_422(self):
+        with self.assertRaises(ValidationError):
+            WireRouterInterfaceUpdate(name="wg1")  # type: ignore[call-arg]
