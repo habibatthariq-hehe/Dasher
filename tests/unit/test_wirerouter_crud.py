@@ -421,3 +421,37 @@ class PeerCrudTest(unittest.TestCase):
             text = conf.read_text(encoding="utf-8")
             self.assertIn("Weird = keep", text)
             self.assertIn("name=site", text)
+
+
+# ------------------------------------------------------------ Task 5: allowlist + dispatch
+from backend.app.agent.ipc.protocol import AgentRequest  # noqa: E402
+from backend.app.agent.operations.handlers import dispatch  # noqa: E402
+from backend.app.agent.ipc.protocol import ALLOWED_OPERATIONS  # noqa: E402
+
+
+class DispatchTest(unittest.TestCase):
+    def _req(self, op, params=None):
+        return AgentRequest(operation=op, request_id="x", parameters=params or {})
+
+    def test_ops_allowlisted(self):
+        for op in ("wirerouter.interface.create", "wirerouter.interface.update", "wirerouter.interface.delete",
+                   "wirerouter.peer.create", "wirerouter.peer.update", "wirerouter.peer.delete"):
+            self.assertIn(op, ALLOWED_OPERATIONS)
+        self.assertIn("wirerouter.snapshot", ALLOWED_OPERATIONS)
+
+    def test_invalid_op_rejected(self):
+        with self.assertRaises(ValueError):
+            AgentRequest(operation="wirerouter.interface.hack", request_id="x", parameters={})
+
+    def test_dispatch_routes(self):
+        import backend.app.agent.operations.wirerouter_crud as crud
+        with patch.object(crud, "interface_create", return_value={"ok": 1}) as m, \
+             patch.object(crud, "peer_create", return_value={"ok": 2}) as p:
+            self.assertEqual(dispatch(object(), self._req("wirerouter.interface.create", {"name": "wg0"})), {"ok": 1})
+            self.assertEqual(dispatch(object(), self._req("wirerouter.peer.create", {"interface_id": "wg0"})), {"ok": 2})
+            m.assert_called_once(); p.assert_called_once()
+
+    def test_snapshot_still_works(self):
+        with patch.object(wireguard, "snapshot", return_value={"available": True}) as s:
+            self.assertEqual(dispatch(object(), self._req("wirerouter.snapshot")), {"available": True})
+            s.assert_called_once()
