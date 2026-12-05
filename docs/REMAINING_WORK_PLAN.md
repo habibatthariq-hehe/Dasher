@@ -83,7 +83,7 @@ These are enhancements beyond the current MVP commitment, ordered by suggested p
 ### P3 — Platform extensions (from the spec's future list)
 - nftables firewall manager, NAT/port forwarding, VLAN management.
 - Multi-server agent architecture, network topology visualization, notification system, plugin SDK.
-- WireRouter backend API (`/wirerouter/*` endpoints) — frontend module is complete (10 pages, types, API stubs) but backend routes are not yet implemented. This is the next blocker for full WireRouter functionality.
+- WireRouter backend API — read-only slice **implemented** (`9243ee6`: `wirerouter.snapshot` + 13 `GET /wirerouter/*`; frontend no longer stubs). **Basic WireGuard-native CRUD** (Approach A: interfaces + peers, real persisted + applied safely, Admin+Operator, no secrets, `wirerouter.*` history, safe rollback, 422/404/409/502) **implemented** (branch `wirerouter-crud`): `docs/superpowers/specs/2026-12-05-wirerouter-crud-design.md`, `docs/superpowers/plans/2026-12-05-wirerouter-crud.md`. Full tunnel / private DNS / multi-core failover / route & core CRUD remain future.
 - Each extension must preserve the agent boundary and adapter model established in v1.0.
 
 ## 5. Suggested execution order

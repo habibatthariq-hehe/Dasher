@@ -3,7 +3,7 @@
 **Project:** Dasher Manager (open-source Linux server administration platform)  
 **Repo:** `/home/yusuf/Projects/Dasher`  
 **Git branch:** `master`  
-**Last updated:** WireRouter frontend module implemented — 10 new WireGuard management pages, Login History page, System Health dashboard card, antislop design system applied across all frontend pages; changes committed as `cea0607` and `6a1ad25`.  
+**Last updated:** WireRouter backend read-only slice implemented (`9243ee6`); **WireGuard-native basic CRUD (Approach A: interfaces + peers) implemented** (branch `wirerouter-crud`; `make test` 195 OK; `ruff` clean; `make test-frontend` 28; `make build`; `make deb-verify`); spec `docs/superpowers/specs/2026-12-05-wirerouter-crud-design.md`, plan `docs/superpowers/plans/2026-12-05-wirerouter-crud.md`. Prior: WireRouter frontend module + Login History + System Health + antislop; `cea0607`, `6a1ad25`, `ac9e1ba`, `9243ee6`.  
 
 ## Session summary
 
@@ -15,6 +15,8 @@ Every milestone (M1–M12) was inspected, debugged, fixed and verified in the or
 |---|---|
 | `6a1ad25` | Move docs to docs/, add FRONTEND-DESIGN.md and WireRouter-Design.md, remaining project changes |
 | `cea0607` | Frontend: antislop design system + WireRouter module (29 files, +2625/−221) |
+| `9243ee6` | WireRouter backend: WireGuard agent snapshot + `/api/v1/wirerouter/*` read-only endpoints + UI tests |
+| `ac9e1ba` | Docs sync after WireRouter frontend + antislop work |
 | `4af3d76` | M1–M11 with full stack integration (141 files, +11,188/−829) |
 | `1f6bfa4` | Step-by-step Debian run guide (`docs/RUNNING_ON_DEBIAN.md`) |
 | `bcb38bd` | M12 Debian packaging (23 files, +480/−11) |
@@ -48,7 +50,9 @@ Every milestone (M1–M12) was inspected, debugged, fixed and verified in the or
 | Version-aware validators, post-apply health, Kea v6 prefix delegation | Done |
 | Multi-file transactions, dry-run flag, crash recovery | Done |
 | Pagination, JSON audit export, Prometheus metrics, chart code-splitting | Done |
-| WireRouter frontend module (core routers, interfaces, tunnels, peers, routing, topology, full tunnel, private DNS, failover, config history) | Done (frontend only; `/wirerouter/*` backend endpoints not yet implemented) |
+| WireRouter frontend module (core routers, interfaces, tunnels, peers, routing, topology, full tunnel, private DNS, failover, config history) | Done (frontend) |
+| WireRouter backend read-only slice (`wirerouter.snapshot` agent op + 13 `GET /wirerouter/*`; private keys never exposed; `wirerouter.*` audit prefix reserved) | Done (`9243ee6`) |
+| WireRouter **WireGuard-native basic CRUD** (Approach A: interfaces + peers; real persisted + applied safely; backup + atomic write + `wg syncconf` + verify + **rollback**; Admin+Operator; no private/preshared secrets; `wirerouter.*` audit/history; synced frontend Create/Edit/Delete/Save; `POST`/`PATCH`/`PUT`/`DELETE /api/v1/wirerouter/interfaces|peers`; agent `wirerouter.interface.*`/`wirerouter.peer.*`; `/etc/wireguard` writable; **422/404/409/502**) | **Implemented** (branch `wirerouter-crud`; `make test` 195 OK, `ruff` clean, `make test-frontend` 28, `make build`, `make deb-verify`; `docs/superpowers/specs/2026-12-05-wirerouter-crud-design.md`, `docs/superpowers/plans/2026-12-05-wirerouter-crud.md`) |
 | Login History page (Administrator + Operator) | Done |
 | System Health dashboard card | Done |
 | Antislop design system applied to all frontend pages | Done |
@@ -187,9 +191,15 @@ Every milestone (M1–M12) was inspected, debugged, fixed and verified in the or
   - Private DNS — hybrid/split horizon DNS configuration
   - Multi-Core & Failover — failover state, primary/secondary, event history
   - Configuration History — revision list with operator, timestamp, apply result
-- **WireRouter types & API stubs:** Added typed TypeScript types and API service stubs pointing to planned `/wirerouter/*` routes (backend endpoints not yet implemented).
+- **WireRouter types & API client:** Typed TypeScript types + `api.ts` calls for `/wirerouter/*`. Read-only backend slice implemented (`9243ee6`); API no longer "stubs throwing `ApiError`".
 - **Navigation:** Integrated WireRouter section into sidebar navigation with Administrator/Operator role-based access.
-- **Backend API for WireRouter:** Not yet implemented — frontend stubs will throw `ApiError` until backend `/wirerouter/*` routes are added.
+- **Backend API for WireRouter:** Read-only slice implemented (`GET /wirerouter/*`, `wirerouter.snapshot`). **Basic WireGuard-native CRUD implemented:** `POST`/`PATCH`/`PUT`/`DELETE /wirerouter/interfaces|peers`; Admin+Operator; safe apply + rollback; `wirerouter.*` audit; no secrets; **422/404/409/502**. No full-tunnel/private-DNS/failover/route/core CRUD.
+
+## Post-MVP — WireRouter backend read-only slice + basic CRUD planning
+
+- **Read-only WireRouter backend (`9243ee6`):** `backend/app/agent/operations/wireguard.py` `snapshot()` reads live `wg show all` + `ip -j addr show` + `ip -j route show` + `/proc` + `/etc/resolv.conf`; **no private key material leaves the agent** (`private_key_status` only); allowlisted `wirerouter.snapshot`. `backend/app/api/v1/wirerouter.py` adds 13 read-only `GET /api/v1/wirerouter/*`. 7 `tests/unit/test_wirerouter.py`. `AUDIT_PREFIX="wirerouter."` reserved; history empty until CRUD writes `wirerouter.*`.
+- **Current-state correction:** read-only WireRouter backend IS implemented; earlier docs claiming `/wirerouter/*` "not yet implemented"/"stubs throw `ApiError`" are stale. No mutations exist yet. `docs/plan.md`, `README`, `REMAINING_WORK_PLAN`, this file corrected accordingly. Verified `make test` 136 OK; `ruff` clean. Known factual notes (not severity ratings): read endpoints require only `get_current_user` (Viewer can read; only `/audit` requires Administrator; docs say Admin+Operator); topology peer-node `state` uses `connected`/`disconnected` not in frontend union; `route.state` never `backup`; `apply_result` never `pending`; `dns_health` never `healthy`; `failover` always `unknown`; `wirerouter.*` audit now written for CRUD (read-only GETs still not audited); separate broken dead `backend/app/services/main.py` (`bearer` ImportError); `monitoring.get_routes` `is_default` uses netmask field; `datetime.utcnow()` deprecation; sync agent calls in async handlers; `/run/Dasher-manager` vs packaged `/run/dasher-manager`.
+- **Basic CRUD planned (Approach A; not implemented):** user asked for real CRUD; confirmed no CRUD exists. **Option A chosen.** Basic slice **interfaces + peers**, **WireGuard-native**, real persisted + applied safely. **Spec:** `docs/superpowers/specs/2026-12-05-wirerouter-crud-design.md`. **Plan:** `docs/superpowers/plans/2026-12-05-wirerouter-crud.md` (11 TDD tasks; Review Focus 10; Global Constraints). **Builder-check** subagent run; **mutation error contract resolved (authoritative):** 422 invalid (`invalid_parameters`+Pydantic); 404 unknown (`not_found`); 409 duplicate name/`public_key` (`conflict`); 502 other `AgentError`; `_agent_mutation`; `record_audit error:<code>`. **Design:** allowlisted `wirerouter.interface.create|update|delete` + `wirerouter.peer.create|update|delete`; `wireguard_config.py` + `wirerouter_crud.py`; `/etc/wireguard/<iface>.conf` source of truth; validate→backup→atomic→`wg-quick strip`+`wg syncconf`/`ip link`→verify→**rollback**; `wg genkey`/`wg pubkey`; **no private/preshared key output**; `wirerouter.*` history; **Administrator+Operator**; CSRF; packaging `ReadWritePaths`+=`/etc/wireguard`; frontend `WireRouterInterfaces` + `WireRouterTunnels` CRUD. **Implemented** (branch `wirerouter-crud`, Native `executing-plans` + `test-driven-development`; tasks 1-11; `make test` 195 OK, `ruff` clean, `make test-frontend` 28, `make build`, `make deb-verify`; RED→GREEN per task; no secrets). Non-goals retained (no full-tunnel/private-DNS/failover/route/core CRUD). **Antislop** noted. Execution method (Subagent-driven vs Native; `executing-plans`/`subagent-driven-development` + `test-driven-development`) pending user choice.
 
 ## Bugs found and fixed (highlights)
 
@@ -210,7 +220,7 @@ Every milestone (M1–M12) was inspected, debugged, fixed and verified in the or
 ## Verification baseline (final)
 
 ```bash
-make test         # 123 tests pass (unit + integration + security + packaging)
+make test         # 195 tests pass (unit + integration + security + packaging)
 make test-unit    # passes even without frontend/dist
 make test-frontend # 11 Vitest tests (CSRF headers, safe rendering)
 make lint         # ruff clean
@@ -238,8 +248,8 @@ See `docs/RUNNING_ON_DEBIAN.md` for the complete walkthrough.
 ## Known notes / remaining work
 
 - All milestones M1–M12 and the post-MVP P1/P2 items are implemented; changes committed as `cea0607` and `6a1ad25`.
-- WireRouter frontend module is complete but backend `/wirerouter/*` API endpoints are not yet implemented — frontend stubs throw `ApiError` until backend routes are added.
+- WireRouter frontend module is complete; read-only backend `/wirerouter/*` implemented (`9243ee6`). Read-only `GET /wirerouter/*` requires only authentication (Viewer can read); **basic CRUD mutations require Administrator/Operator + CSRF**; safe apply + rollback; no secrets; `wirerouter.*` history. No full-tunnel/private-DNS/failover/route/core CRUD.
 - Debian 12 and 13 are both verified with the current package: install, services, health, API smoke tests, remove, default purge and explicit data purge all pass on each. The package provisions Python dependencies in a bundled venv and serves the compiled UI at port 8000.
 - Non-blocking: Vite warns about a ~651 KB JS chunk (Recharts); `datetime.utcnow()` deprecation warnings; Kea config rewrites drop comments (values are preserved), making the first structured diff large.
 - The VM sudo password was passed on the command line for Ansible; rotate it if the VM is anyone else's.
-- See `REMAINING_WORK_PLAN.md` for the post-MVP improvement backlog (WireRouter backend API, diff previews, further adapter depth, observability, platform extensions).
+- See `REMAINING_WORK_PLAN.md` for the post-MVP improvement backlog (WireRouter basic CRUD plan, diff previews, further adapter depth, observability, platform extensions).

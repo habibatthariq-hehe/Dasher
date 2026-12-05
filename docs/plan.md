@@ -139,7 +139,7 @@ Adapter contract (abstract class `ServiceAdapter`): `detect`, `get_status`, `get
 - Multi-Core & Failover: core membership, primary/secondary roles, core health, inter-core connectivity, failover policy, route preference, recovery policy, failover event history.
 - Configuration History & Audit Log: revision list, configuration diff, operator, timestamp, apply result, rollback action, audit events. Secrets always redacted.
 - Critical configuration workflow: Edit → Validate → Preview → Backup → Apply → Verify → Confirm or Rollback. Reusable UI components for validation results, preview, diff, apply progress, verification results, commit-confirm countdown, rollback confirmation.
-- Backend API: Not yet implemented. Frontend typed stubs point to planned `/wirerouter/*` routes.
+- Backend API: read-only slice implemented (`GET /wirerouter/*`, `wirerouter.snapshot`; no private keys). **Basic WireGuard-native CRUD (interfaces + peers) implemented** (Admin+Operator; safe apply + backup + rollback; no private/preshared keys; `wirerouter.*` history; `POST`/`PATCH`/`PUT`/`DELETE /wirerouter/interfaces|peers`): `docs/superpowers/specs/2026-12-05-wirerouter-crud-design.md`, `docs/superpowers/plans/2026-12-05-wirerouter-crud.md`. Full tunnel/private DNS/failover/route/core CRUD not implemented.
 
 ## 7. Configuration Transaction Engine
 ```

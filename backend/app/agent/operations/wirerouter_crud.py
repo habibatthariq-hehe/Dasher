@@ -259,7 +259,6 @@ def interface_update(settings: object, params: dict) -> dict:
     mtu_provided = "mtu" in params
     mtu = validate_mtu(params.get("mtu"))
 
-    from .wireguard_config import parse_wg  # local import
 
     original_text = conf.read_text(encoding="utf-8")
     backup_path = backup(conf)
