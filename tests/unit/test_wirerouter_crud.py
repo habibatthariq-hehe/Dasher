@@ -158,3 +158,135 @@ class ApplyTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ------------------------------------------------------------ Task 3: interface CRUD
+from types import SimpleNamespace  # noqa: E402
+
+from backend.app.agent.operations.wirerouter_crud import (  # noqa: E402
+    interface_create,
+    interface_delete,
+    interface_update,
+)
+from backend.app.agent.ipc.protocol import AgentError  # noqa: E402
+
+
+def _settings(d):
+    return SimpleNamespace(wireguard_dir=str(d))
+
+
+def _wg_mock_factory(priv=KEY_A, pub=KEY_B, fail_syncconf=False, fail_ip=False):
+    def fake_run(argv, *a, **k):
+        if argv[0] == "wg" and len(argv) > 1 and argv[1] == "genkey":
+            return _completed(stdout=priv + "\n")
+        if argv[0] == "wg" and len(argv) > 1 and argv[1] == "pubkey":
+            return _completed(stdout=pub + "\n")
+        if argv[:2] == ["wg-quick", "strip"]:
+            return _completed(stdout="[Interface]\nPrivateKey = X\n")
+        if argv[:2] == ["wg", "syncconf"]:
+            return _completed(returncode=1, stderr="boom") if fail_syncconf else _completed()
+        if argv[:2] == ["wg", "show"]:
+            return _completed(stdout="interface: x\n")
+        if argv[0] == "ip":
+            return _completed(returncode=1, stderr="ipfail") if fail_ip else _completed()
+        return _completed()
+    return fake_run
+
+
+class InterfaceCrudTest(unittest.TestCase):
+    def test_create_generates_key_writes_config_applies_no_private_key(self):
+        with tempfile.TemporaryDirectory() as d:
+            with patch.object(wireguard, "_run", side_effect=_wg_mock_factory()):
+                res = interface_create(_settings(d), {"name": "wg0", "listen_port": 51820, "address": "10.0.0.1/24"})
+            conf = Path(d) / "wg0.conf"
+            self.assertTrue(conf.exists())
+            text = conf.read_text(encoding="utf-8")
+            self.assertIn("[Interface]", text)
+            self.assertIn("PrivateKey = " + KEY_A, text)  # private key STORED in file
+            self.assertIn("ListenPort = 51820", text)
+            self.assertIn("Address = 10.0.0.1/24", text)
+            self.assertEqual(res["interface_id"], "wg0")
+            self.assertEqual(res["public_key"], KEY_B)  # public returned
+            self.assertEqual(res["private_key_status"], "present")
+            self.assertTrue(res["created"])
+            blob = json.dumps(res).lower()
+            self.assertNotIn(KEY_A.lower(), blob)  # NO private key in result
+            self.assertNotIn("private key", blob)
+            self.assertNotIn(KEY_A, blob)
+
+    def test_create_duplicate_name_conflict(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "wg0.conf").write_text("[Interface]\nPrivateKey = X\n", encoding="utf-8")
+            with patch.object(wireguard, "_run", side_effect=_wg_mock_factory()):
+                with self.assertRaises(AgentError) as cm:
+                    interface_create(_settings(d), {"name": "wg0"})
+            self.assertEqual(cm.exception.code, "conflict")
+
+    def test_create_invalid_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            with patch.object(wireguard, "_run", side_effect=_wg_mock_factory()):
+                with self.assertRaises(ValueError):
+                    interface_create(_settings(d), {"name": "bad/name"})
+
+    def test_create_rollback_on_apply_failure(self):
+        with tempfile.TemporaryDirectory() as d:
+            with patch.object(wireguard, "_run", side_effect=_wg_mock_factory(fail_syncconf=True)):
+                with self.assertRaises(AgentError):
+                    interface_create(_settings(d), {"name": "wg0", "address": "10.0.0.1/24"})
+            self.assertFalse((Path(d) / "wg0.conf").exists())  # no partial file
+
+    def test_create_no_file_when_wg_missing(self):
+        with tempfile.TemporaryDirectory() as d:
+            with patch.object(wireguard, "_run", return_value=None):
+                with self.assertRaises(Exception):
+                    interface_create(_settings(d), {"name": "wg0"})
+            self.assertFalse((Path(d) / "wg0.conf").exists())
+
+    def test_update_preserves_private_key_and_unknown_applies(self):
+        with tempfile.TemporaryDirectory() as d:
+            conf = Path(d) / "wg0.conf"
+            conf.write_text("[Interface]\nPrivateKey = " + KEY_A + "\nListenPort = 51820\nFoo = bar\n", encoding="utf-8")
+            with patch.object(wireguard, "_run", side_effect=_wg_mock_factory()):
+                res = interface_update(_settings(d), {"interface_id": "wg0", "listen_port": 51821, "address": "10.0.0.1/24", "mtu": 1420})
+            text = conf.read_text(encoding="utf-8")
+            self.assertIn("PrivateKey = " + KEY_A, text)
+            self.assertIn("Foo = bar", text)
+            self.assertIn("ListenPort = 51821", text)
+            self.assertIn("MTU = 1420", text)
+            self.assertTrue(res["updated"])
+            self.assertNotIn(KEY_A, json.dumps(res))
+            self.assertFalse((Path(d) / "wg0.conf.bak").exists())  # backup cleaned
+
+    def test_update_unknown_not_found(self):
+        with tempfile.TemporaryDirectory() as d:
+            with patch.object(wireguard, "_run", side_effect=_wg_mock_factory()):
+                with self.assertRaises(AgentError) as cm:
+                    interface_update(_settings(d), {"interface_id": "nope", "listen_port": 51820})
+            self.assertEqual(cm.exception.code, "not_found")
+
+    def test_update_rollback_on_apply_failure(self):
+        with tempfile.TemporaryDirectory() as d:
+            conf = Path(d) / "wg0.conf"
+            conf.write_text("[Interface]\nPrivateKey = " + KEY_A + "\nListenPort = 51820\n", encoding="utf-8")
+            original = conf.read_text(encoding="utf-8")
+            with patch.object(wireguard, "_run", side_effect=_wg_mock_factory(fail_syncconf=True)):
+                with self.assertRaises(AgentError):
+                    interface_update(_settings(d), {"interface_id": "wg0", "listen_port": 51821})
+            self.assertEqual(conf.read_text(encoding="utf-8"), original)  # restored
+
+    def test_delete_removes_config_and_link(self):
+        with tempfile.TemporaryDirectory() as d:
+            conf = Path(d) / "wg0.conf"
+            conf.write_text("[Interface]\nPrivateKey = X\n", encoding="utf-8")
+            with patch.object(wireguard, "_run", side_effect=_wg_mock_factory()) as m:
+                res = interface_delete(_settings(d), {"interface_id": "wg0"})
+            self.assertFalse(conf.exists())
+            self.assertTrue(res["deleted"])
+            self.assertTrue(any(c.args[0][:3] == ["ip", "link", "del"] for c in m.call_args_list))
+
+    def test_delete_unknown_not_found(self):
+        with tempfile.TemporaryDirectory() as d:
+            with patch.object(wireguard, "_run", side_effect=_wg_mock_factory()):
+                with self.assertRaises(AgentError) as cm:
+                    interface_delete(_settings(d), {"interface_id": "nope"})
+            self.assertEqual(cm.exception.code, "not_found")

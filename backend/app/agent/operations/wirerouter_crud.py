@@ -181,3 +181,168 @@ def _run_ip(args: list[str]) -> None:
     result = wireguard._run(["ip", *args])
     if result is None or result.returncode != 0:
         raise AgentError("internal_error", f"ip {' '.join(args)} failed")
+
+
+# ---------------------------------------------------------------- interface CRUD
+def _public_from_private(private: str) -> str | None:
+    result = wireguard._run(["wg", "pubkey"], input=private + "\n")
+    if result is None or result.returncode != 0:
+        return None
+    return result.stdout.strip() or None
+
+
+def interface_create(settings: object, params: dict) -> dict:
+    name = validate_interface_name(params.get("name"))
+    listen_port = validate_port(params.get("listen_port", 51820))
+    address = params.get("address")
+    if address is not None:
+        address = validate_address(address, "address")
+    mtu = validate_mtu(params.get("mtu"))
+    conf = conf_path(settings, name)
+    if conf.exists():
+        raise AgentError("conflict", f"interface {name} already exists")
+
+    private, public = genkey()
+    lines = ["[Interface]", f"PrivateKey = {private}", f"ListenPort = {listen_port}", "SaveConfig = false"]
+    if address:
+        lines.append(f"Address = {address}")
+    if mtu:
+        lines.append(f"MTU = {mtu}")
+    content = "\n".join(lines) + "\n"
+
+    created_link = False
+    try:
+        write_atomic(conf, content, mode=0o600)
+        _run_ip(["link", "add", "dev", name, "type", "wireguard"])
+        created_link = True
+        _apply_syncconf(name, conf)
+        if address:
+            _run_ip(["address", "add", address, "dev", name])
+        link_args = ["link", "set", "dev", name]
+        if mtu:
+            link_args += ["mtu", str(mtu)]
+        link_args.append("up")
+        _run_ip(link_args)
+        if not _verify(name):
+            raise AgentError("internal_error", "wg verify failed after create")
+    except Exception:
+        # rollback: remove link + file, no partial persisted CRUD
+        if created_link:
+            wireguard._run(["ip", "link", "del", name])
+        conf.unlink(missing_ok=True)
+        raise
+
+    return {
+        "interface_id": name,
+        "name": name,
+        "public_key": public,
+        "private_key_status": "present",
+        "listen_port": listen_port,
+        "address": address,
+        "mtu": mtu,
+        "created": True,
+    }
+
+
+def interface_update(settings: object, params: dict) -> dict:
+    name = validate_interface_name(params.get("interface_id") or params.get("name"))
+    conf = conf_path(settings, name)
+    if not conf.exists():
+        raise AgentError("not_found", f"interface {name} not found")
+    listen_port = params.get("listen_port")
+    if listen_port is not None:
+        listen_port = validate_port(listen_port)
+    address_provided = "address" in params
+    address = params.get("address")
+    if address is not None:
+        address = validate_address(address, "address")
+    mtu_provided = "mtu" in params
+    mtu = validate_mtu(params.get("mtu"))
+
+    from .wireguard_config import parse_wg  # local import
+
+    original_text = conf.read_text(encoding="utf-8")
+    backup_path = backup(conf)
+    try:
+        new_text = _render_update(original_text, name, listen_port, address_provided, address, mtu_provided, mtu)
+        write_atomic(conf, new_text, mode=0o600)
+        _apply_syncconf(name, conf)
+        if address_provided:
+            wireguard._run(["ip", "address", "flush", "dev", name])
+            if address:
+                _run_ip(["address", "add", address, "dev", name])
+        if mtu_provided:
+            link_args = ["link", "set", "dev", name] + (["mtu", str(mtu)] if mtu else []) + ["up"]
+            _run_ip(link_args)
+        if not _verify(name):
+            raise AgentError("internal_error", "wg verify failed after update")
+    except Exception:
+        restore(backup_path, conf)
+        wireguard._run(["wg", "syncconf", name, _stripped_temp(conf)])  # best-effort reapply original
+        backup_path.unlink(missing_ok=True)
+        raise
+    backup_path.unlink(missing_ok=True)
+    public = _public_from_private(_read_private_key(conf))
+    return {
+        "interface_id": name,
+        "name": name,
+        "public_key": public,
+        "private_key_status": "present",
+        "listen_port": listen_port if listen_port is not None else _read_listen_port(conf),
+        "updated": True,
+    }
+
+
+def _render_update(original_text, name, listen_port, address_provided, address, mtu_provided, mtu):
+    from .wireguard_config import parse_wg
+    cfg = parse_wg(original_text)
+    section = cfg.find_interface()
+    if section is None:
+        raise AgentError("not_found", f"interface {name} not found")
+    if listen_port is not None:
+        section.set("ListenPort", str(listen_port))
+    if address_provided:
+        section.set("Address", address)
+    if mtu_provided:
+        section.set("MTU", None if mtu is None else str(mtu))
+    return cfg.render()
+
+
+def _stripped_temp(conf: Path) -> str:
+    result = wireguard._run(["wg-quick", "strip", str(conf)])
+    fd, tmp = tempfile.mkstemp(prefix=".wgstrip-", dir=str(conf.parent))
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write((result.stdout if result else "") or "")
+    return tmp
+
+
+def _read_private_key(conf: Path) -> str:
+    from .wireguard_config import parse_wg
+    section = parse_wg(conf.read_text(encoding="utf-8")).find_interface()
+    return (section.get("PrivateKey") if section else None) or ""
+
+
+def _read_listen_port(conf: Path) -> int:
+    from .wireguard_config import parse_wg
+    section = parse_wg(conf.read_text(encoding="utf-8")).find_interface()
+    raw = section.get("ListenPort") if section else None
+    try:
+        return int(raw) if raw else 0
+    except ValueError:
+        return 0
+
+
+def interface_delete(settings: object, params: dict) -> dict:
+    name = validate_interface_name(params.get("interface_id") or params.get("name"))
+    conf = conf_path(settings, name)
+    if not conf.exists():
+        raise AgentError("not_found", f"interface {name} not found")
+    backup_path = backup(conf)
+    wireguard._run(["wg-quick", "down", name])  # best-effort
+    result = wireguard._run(["ip", "link", "del", name])
+    if result is not None and result.returncode != 0:
+        # interface may not be present at runtime; still remove config
+        pass
+    conf.unlink(missing_ok=True)
+    backup_path.unlink(missing_ok=True)
+    return {"interface_id": name, "name": name, "deleted": True}

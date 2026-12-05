@@ -82,6 +82,7 @@ class AgentSettings:
     backup_dir: str = os.getenv("DASHER_AGENT_BACKUPS", "/var/lib/Dasher-manager/backups")
     log_path: str = os.getenv("DASHER_AGENT_LOG", "/var/log/Dasher-manager/agent.log")
     zone_dir: str = os.getenv("DASHER_AGENT_ZONE_DIR", DEFAULT_ZONE_DIR)
+    wireguard_dir: str = os.getenv("DASHER_WIREGUARD_DIR", "/etc/wireguard")
     config_paths: dict[str, str] = field(default_factory=lambda: {**DEFAULT_CONFIGS, **_json_env("DASHER_AGENT_CONFIGS", {})})
     service_units: frozenset[str] = field(default_factory=lambda: frozenset(
         json.loads(os.getenv("DASHER_AGENT_UNITS", json.dumps(DEFAULT_UNITS)))
