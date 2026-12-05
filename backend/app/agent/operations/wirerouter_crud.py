@@ -346,3 +346,145 @@ def interface_delete(settings: object, params: dict) -> dict:
     conf.unlink(missing_ok=True)
     backup_path.unlink(missing_ok=True)
     return {"interface_id": name, "name": name, "deleted": True}
+
+
+# ---------------------------------------------------------------- peer CRUD
+def _load_conf(settings: object, interface: str) -> tuple[Path, "object", str]:
+    from .wireguard_config import parse_wg
+
+    name = validate_interface_name(interface)
+    conf = conf_path(settings, name)
+    if not conf.exists():
+        raise AgentError("not_found", f"interface {name} not found")
+    original = conf.read_text(encoding="utf-8")
+    return conf, parse_wg(original), original
+
+
+def peer_create(settings: object, params: dict) -> dict:
+    from .wireguard_config import WgPeer
+
+    interface = params.get("interface_id") or params.get("interface")
+    conf, cfg, original = _load_conf(settings, interface)
+    public_key = validate_key(params.get("public_key"), "public_key")
+    preshared_key = validate_optional_key(params.get("preshared_key"), "preshared_key")
+    endpoint = validate_endpoint(params.get("endpoint"))
+    allowed_ips = validate_allowed_ips(params.get("allowed_ips", []))
+    keepalive = validate_keepalive(params.get("persistent_keepalive"))
+    name = params.get("name")
+    if name is not None and not isinstance(name, str):
+        raise ValueError("name must be a string")
+    if cfg.find_peer(public_key) is not None:
+        raise AgentError("conflict", f"peer {public_key} already exists")
+
+    peer = WgPeer(public_key=public_key, preshared_key=preshared_key, endpoint=endpoint,
+                  allowed_ips=allowed_ips, persistent_keepalive=keepalive, name=name)
+    backup_path = backup(conf)
+    try:
+        cfg.add_peer(peer)
+        write_atomic(conf, cfg.render(), mode=0o600)
+        _apply_syncconf(conf.stem, conf)
+        if not _verify(conf.stem):
+            raise AgentError("internal_error", "wg verify failed after peer create")
+    except Exception:
+        restore(backup_path, conf)
+        _reapply_original(conf)
+        backup_path.unlink(missing_ok=True)
+        raise
+    backup_path.unlink(missing_ok=True)
+    return {
+        "peer_id": public_key,
+        "public_key": public_key,
+        "interface_id": conf.stem,
+        "tunnel_id": f"tunnel-{conf.stem}",
+        "endpoint": endpoint,
+        "allowed_ips": allowed_ips,
+        "routes": allowed_ips,
+        "persistent_keepalive": keepalive,
+        "name": name,
+        "created": True,
+    }
+
+
+def peer_update(settings: object, params: dict) -> dict:
+    interface = params.get("interface_id") or params.get("interface")
+    peer_id = params.get("peer_id") or params.get("public_key")
+    conf, cfg, original = _load_conf(settings, interface)
+    # public_key is immutable identity
+    for immutable in ("public_key", "new_public_key"):
+        if immutable in params and params[immutable] is not None and params[immutable] != peer_id:
+            raise ValueError("public_key is immutable; delete + recreate the peer to change key")
+    peer_id = validate_key(peer_id, "peer_id")
+    if cfg.find_peer(peer_id) is None:
+        raise AgentError("not_found", f"peer {peer_id} not found")
+
+    fields: dict = {}
+    if "endpoint" in params:
+        fields["endpoint"] = validate_endpoint(params["endpoint"])
+    if "allowed_ips" in params:
+        fields["allowed_ips"] = validate_allowed_ips(params["allowed_ips"])
+    if "persistent_keepalive" in params:
+        fields["persistent_keepalive"] = validate_keepalive(params["persistent_keepalive"])
+    if "preshared_key" in params:
+        fields["preshared_key"] = validate_optional_key(params["preshared_key"], "preshared_key")
+    if "name" in params:
+        if params["name"] is not None and not isinstance(params["name"], str):
+            raise ValueError("name must be a string")
+        fields["name"] = params["name"]
+
+    backup_path = backup(conf)
+    try:
+        cfg.update_peer(peer_id, **fields)
+        write_atomic(conf, cfg.render(), mode=0o600)
+        _apply_syncconf(conf.stem, conf)
+        if not _verify(conf.stem):
+            raise AgentError("internal_error", "wg verify failed after peer update")
+    except Exception:
+        restore(backup_path, conf)
+        _reapply_original(conf)
+        backup_path.unlink(missing_ok=True)
+        raise
+    backup_path.unlink(missing_ok=True)
+    updated = cfg.find_peer(peer_id)
+    return {
+        "peer_id": peer_id,
+        "public_key": peer_id,
+        "interface_id": conf.stem,
+        "endpoint": updated.endpoint if updated else None,
+        "allowed_ips": updated.allowed_ips if updated else [],
+        "persistent_keepalive": updated.persistent_keepalive if updated else None,
+        "name": updated.name if updated else None,
+        "updated": True,
+    }
+
+
+def peer_delete(settings: object, params: dict) -> dict:
+    interface = params.get("interface_id") or params.get("interface")
+    peer_id = validate_key(params.get("peer_id") or params.get("public_key"), "peer_id")
+    conf, cfg, original = _load_conf(settings, interface)
+    if cfg.find_peer(peer_id) is None:
+        raise AgentError("not_found", f"peer {peer_id} not found")
+    backup_path = backup(conf)
+    try:
+        cfg.remove_peer(peer_id)
+        write_atomic(conf, cfg.render(), mode=0o600)
+        _apply_syncconf(conf.stem, conf)
+        if not _verify(conf.stem):
+            raise AgentError("internal_error", "wg verify failed after peer delete")
+    except Exception:
+        restore(backup_path, conf)
+        _reapply_original(conf)
+        backup_path.unlink(missing_ok=True)
+        raise
+    backup_path.unlink(missing_ok=True)
+    return {"peer_id": peer_id, "interface_id": conf.stem, "deleted": True}
+
+
+def _reapply_original(conf: Path) -> None:
+    result = wireguard._run(["wg-quick", "strip", str(conf)])
+    fd, tmp = tempfile.mkstemp(prefix=".wgstrip-", dir=str(conf.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write((result.stdout if result else "") or "")
+        wireguard._run(["wg", "syncconf", conf.stem, tmp])  # best-effort restore runtime
+    finally:
+        Path(tmp).unlink(missing_ok=True)

@@ -290,3 +290,134 @@ class InterfaceCrudTest(unittest.TestCase):
                 with self.assertRaises(AgentError) as cm:
                     interface_delete(_settings(d), {"interface_id": "nope"})
             self.assertEqual(cm.exception.code, "not_found")
+
+
+# ------------------------------------------------------------ Task 4: peer CRUD
+from backend.app.agent.operations.wirerouter_crud import (  # noqa: E402
+    peer_create,
+    peer_delete,
+    peer_update,
+)
+
+BASE_CONF = "[Interface]\nPrivateKey = " + KEY_A + "\nListenPort = 51820\n"
+
+
+class PeerCrudTest(unittest.TestCase):
+    def _mk(self, d, extra=""):
+        conf = Path(d) / "wg0.conf"
+        conf.write_text(BASE_CONF + extra, encoding="utf-8")
+        return conf
+
+    def test_peer_create_writes_applies_returns_no_secret(self):
+        with tempfile.TemporaryDirectory() as d:
+            conf = self._mk(d)
+            with patch.object(wireguard, "_run", side_effect=_wg_mock_factory()):
+                res = peer_create(_settings(d), {
+                    "interface_id": "wg0", "public_key": KEY_B, "allowed_ips": ["10.0.0.2/32"],
+                    "endpoint": "h:1", "persistent_keepalive": 25, "name": "site",
+                    "preshared_key": "D" * 43 + "=",
+                })
+            text = conf.read_text(encoding="utf-8")
+            self.assertIn("[Peer]", text)
+            self.assertIn("PublicKey = " + KEY_B, text)
+            self.assertIn("AllowedIPs = 10.0.0.2/32", text)
+            self.assertIn("PresharedKey = " + "D" * 43 + "=", text)  # stored in file
+            self.assertEqual(res["peer_id"], KEY_B)
+            self.assertEqual(res["interface_id"], "wg0")
+            self.assertTrue(res["created"])
+            blob = json.dumps(res)
+            self.assertNotIn("D" * 43 + "=", blob)  # preshared not returned
+            self.assertNotIn(KEY_A, blob)  # private not returned
+            self.assertNotIn("PresharedKey", blob)
+
+    def test_peer_create_duplicate_public_key_conflict(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._mk(d, "\n[Peer]\nPublicKey = " + KEY_B + "\nAllowedIPs = 10.0.0.2/32\n")
+            with patch.object(wireguard, "_run", side_effect=_wg_mock_factory()):
+                with self.assertRaises(AgentError) as cm:
+                    peer_create(_settings(d), {"interface_id": "wg0", "public_key": KEY_B, "allowed_ips": []})
+            self.assertEqual(cm.exception.code, "conflict")
+
+    def test_peer_create_unknown_interface_not_found(self):
+        with tempfile.TemporaryDirectory() as d:
+            with patch.object(wireguard, "_run", side_effect=_wg_mock_factory()):
+                with self.assertRaises(AgentError) as cm:
+                    peer_create(_settings(d), {"interface_id": "nope", "public_key": KEY_B, "allowed_ips": []})
+            self.assertEqual(cm.exception.code, "not_found")
+
+    def test_peer_create_invalid_key_422(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._mk(d)
+            with patch.object(wireguard, "_run", side_effect=_wg_mock_factory()):
+                with self.assertRaises(ValueError):
+                    peer_create(_settings(d), {"interface_id": "wg0", "public_key": "nope", "allowed_ips": []})
+
+    def test_peer_create_empty_allowed_ips_ok(self):
+        with tempfile.TemporaryDirectory() as d:
+            conf = self._mk(d)
+            with patch.object(wireguard, "_run", side_effect=_wg_mock_factory()):
+                peer_create(_settings(d), {"interface_id": "wg0", "public_key": KEY_B, "allowed_ips": []})
+            self.assertIn("PublicKey = " + KEY_B, conf.read_text(encoding="utf-8"))
+
+    def test_peer_create_rollback_on_apply_failure(self):
+        with tempfile.TemporaryDirectory() as d:
+            conf = self._mk(d); original = conf.read_text(encoding="utf-8")
+            with patch.object(wireguard, "_run", side_effect=_wg_mock_factory(fail_syncconf=True)):
+                with self.assertRaises(AgentError):
+                    peer_create(_settings(d), {"interface_id": "wg0", "public_key": KEY_B, "allowed_ips": []})
+            self.assertEqual(conf.read_text(encoding="utf-8"), original)
+
+    def test_peer_update(self):
+        with tempfile.TemporaryDirectory() as d:
+            conf = self._mk(d, "\n[Peer]\nPublicKey = " + KEY_B + "\nAllowedIPs = 10.0.0.2/32\n")
+            with patch.object(wireguard, "_run", side_effect=_wg_mock_factory()):
+                res = peer_update(_settings(d), {
+                    "interface_id": "wg0", "peer_id": KEY_B, "endpoint": "h:2",
+                    "allowed_ips": ["0.0.0.0/0"], "persistent_keepalive": 0, "preshared_key": "E" * 43 + "=",
+                })
+            text = conf.read_text(encoding="utf-8")
+            self.assertIn("Endpoint = h:2", text)
+            self.assertIn("AllowedIPs = 0.0.0.0/0", text)
+            self.assertIn("PersistentKeepalive = 0", text)
+            self.assertTrue(res["updated"])
+            self.assertNotIn("E" * 43 + "=", json.dumps(res))
+
+    def test_peer_update_public_key_immutable(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._mk(d, "\n[Peer]\nPublicKey = " + KEY_B + "\nAllowedIPs = 10.0.0.2/32\n")
+            with patch.object(wireguard, "_run", side_effect=_wg_mock_factory()):
+                with self.assertRaises(ValueError):
+                    peer_update(_settings(d), {"interface_id": "wg0", "peer_id": KEY_B, "public_key": "C" * 43 + "="})
+
+    def test_peer_update_unknown_not_found(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._mk(d)
+            with patch.object(wireguard, "_run", side_effect=_wg_mock_factory()):
+                with self.assertRaises(AgentError) as cm:
+                    peer_update(_settings(d), {"interface_id": "wg0", "peer_id": KEY_B, "endpoint": "h:1"})
+            self.assertEqual(cm.exception.code, "not_found")
+
+    def test_peer_delete(self):
+        with tempfile.TemporaryDirectory() as d:
+            conf = self._mk(d, "\n[Peer]\nPublicKey = " + KEY_B + "\nAllowedIPs = 10.0.0.2/32\n")
+            with patch.object(wireguard, "_run", side_effect=_wg_mock_factory()):
+                res = peer_delete(_settings(d), {"interface_id": "wg0", "peer_id": KEY_B})
+            self.assertNotIn(KEY_B, conf.read_text(encoding="utf-8"))
+            self.assertTrue(res["deleted"])
+
+    def test_peer_delete_unknown_not_found(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._mk(d)
+            with patch.object(wireguard, "_run", side_effect=_wg_mock_factory()):
+                with self.assertRaises(AgentError) as cm:
+                    peer_delete(_settings(d), {"interface_id": "wg0", "peer_id": KEY_B})
+            self.assertEqual(cm.exception.code, "not_found")
+
+    def test_peer_name_preserved_and_unknown_keys_preserved(self):
+        with tempfile.TemporaryDirectory() as d:
+            conf = self._mk(d, "\n# name=site\n[Peer]\nPublicKey = " + KEY_B + "\nAllowedIPs = 10.0.0.2/32\nWeird = keep\n")
+            with patch.object(wireguard, "_run", side_effect=_wg_mock_factory()):
+                peer_update(_settings(d), {"interface_id": "wg0", "peer_id": KEY_B, "endpoint": "h:9"})
+            text = conf.read_text(encoding="utf-8")
+            self.assertIn("Weird = keep", text)
+            self.assertIn("name=site", text)
