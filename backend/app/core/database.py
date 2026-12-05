@@ -1,3 +1,5 @@
+import atexit
+
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session as ORMSession
 from sqlalchemy.orm import sessionmaker
@@ -38,6 +40,16 @@ def reset_engine():
         _engine.dispose()
     _engine = None
     _SessionFactory = None
+
+
+def _shutdown_engine():
+    global _engine
+    if _engine is not None:
+        _engine.dispose()
+        _engine = None
+
+
+atexit.register(_shutdown_engine)
 
 
 def get_engine():

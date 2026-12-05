@@ -1,9 +1,17 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+import socket
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session as ORMSession
 
 from ...core.database import get_db
 from ...models import AuditLog, User
-from ...security import get_current_user, require_roles
+from ...schemas import (
+    WireRouterInterfaceCreate,
+    WireRouterInterfaceUpdate,
+    WireRouterPeerCreate,
+    WireRouterPeerUpdate,
+)
+from ...security import get_current_user, record_audit, require_roles
 from ...services.agent_client import AgentError, call_agent
 
 router = APIRouter(prefix="/wirerouter")
@@ -138,3 +146,141 @@ async def audit_logs(
             for log in rows
         ],
     }
+
+
+# ---------------------------------------------------------------- mutations (CRUD)
+_ADMIN_OP = require_roles("Administrator", "Operator")
+_CREATE_STATUS = status.HTTP_201_CREATED
+
+
+def _core() -> str:
+    return socket.gethostname()
+
+
+def _agent_mutation(
+    operation: str,
+    parameters: dict,
+    user: User,
+    request: Request,
+    db: ORMSession,
+    action: str,
+    resource: str,
+) -> dict:
+    try:
+        result = call_agent(operation, parameters, timeout=15)
+    except AgentError as exc:
+        record_audit(db, action, resource, f"error:{exc.code}", request, user.id)
+        code = exc.code
+        if code == "not_found":
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        if code == "conflict":
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        if code == "invalid_parameters":
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    record_audit(db, action, resource, "success", request, user.id)
+    return result
+
+
+# ---- interfaces ----
+@router.post("/interfaces", status_code=_CREATE_STATUS)
+async def create_interface(
+    data: WireRouterInterfaceCreate,
+    request: Request,
+    db: ORMSession = Depends(get_db),
+    user: User = Depends(_ADMIN_OP),
+):
+    resource = f"{_core()}:interface:{data.name}"
+    result = _agent_mutation(
+        "wirerouter.interface.create", data.model_dump(exclude_none=True), user, request, db,
+        "wirerouter.interface.create", resource,
+    )
+    return result
+
+
+@router.patch("/interfaces/{interface_id}")
+@router.put("/interfaces/{interface_id}")
+async def update_interface(
+    interface_id: str,
+    data: WireRouterInterfaceUpdate,
+    request: Request,
+    db: ORMSession = Depends(get_db),
+    user: User = Depends(_ADMIN_OP),
+):
+    resource = f"{_core()}:interface:{interface_id}"
+    params = {"interface_id": interface_id, **data.model_dump(exclude_unset=True)}
+    return _agent_mutation("wirerouter.interface.update", params, user, request, db, "wirerouter.interface.update", resource)
+
+
+@router.delete("/interfaces/{interface_id}")
+async def delete_interface(
+    interface_id: str,
+    request: Request,
+    db: ORMSession = Depends(get_db),
+    user: User = Depends(_ADMIN_OP),
+):
+    resource = f"{_core()}:interface:{interface_id}"
+    return _agent_mutation(
+        "wirerouter.interface.delete", {"interface_id": interface_id}, user, request, db,
+        "wirerouter.interface.delete", resource,
+    )
+
+
+# ---- peers ----
+@router.post("/interfaces/{interface_id}/peers", status_code=_CREATE_STATUS)
+async def create_peer_for_interface(
+    interface_id: str,
+    data: WireRouterPeerCreate,
+    request: Request,
+    db: ORMSession = Depends(get_db),
+    user: User = Depends(_ADMIN_OP),
+):
+    return await _create_peer(interface_id, data, request, db, user)
+
+
+@router.post("/peers", status_code=_CREATE_STATUS)
+async def create_peer(
+    data: WireRouterPeerCreate,
+    request: Request,
+    db: ORMSession = Depends(get_db),
+    user: User = Depends(_ADMIN_OP),
+):
+    interface_id = data.interface_id
+    if not interface_id:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="interface_id is required")
+    return await _create_peer(interface_id, data, request, db, user)
+
+
+async def _create_peer(interface_id: str, data: WireRouterPeerCreate, request: Request, db: ORMSession, user: User):
+    params = data.model_dump(exclude_none=True)
+    params["interface_id"] = interface_id
+    resource = f"{_core()}:peer:{data.public_key}"
+    return _agent_mutation("wirerouter.peer.create", params, user, request, db, "wirerouter.peer.create", resource)
+
+
+@router.patch("/peers/{peer_id}")
+@router.put("/peers/{peer_id}")
+async def update_peer(
+    peer_id: str,
+    data: WireRouterPeerUpdate,
+    request: Request,
+    interface_id: str,
+    db: ORMSession = Depends(get_db),
+    user: User = Depends(_ADMIN_OP),
+):
+    resource = f"{_core()}:peer:{peer_id}"
+    params = {"interface_id": interface_id, "peer_id": peer_id, **data.model_dump(exclude_unset=True)}
+    return _agent_mutation("wirerouter.peer.update", params, user, request, db, "wirerouter.peer.update", resource)
+
+
+@router.delete("/peers/{peer_id}")
+async def delete_peer(
+    peer_id: str,
+    request: Request,
+    interface_id: str,
+    db: ORMSession = Depends(get_db),
+    user: User = Depends(_ADMIN_OP),
+):
+    resource = f"{_core()}:peer:{peer_id}"
+    params = {"interface_id": interface_id, "peer_id": peer_id}
+    return _agent_mutation("wirerouter.peer.delete", params, user, request, db, "wirerouter.peer.delete", resource)

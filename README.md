@@ -15,7 +15,7 @@ A web-based administration platform for Linux network services. Dasher Manager g
 | **System & Network** | Service status (systemd), interfaces, routes, resolvers, resource charts |
 | **DHCP** | Kea DHCPv4 **and** DHCPv6 subnets/pools/options/reservations, prefix delegation, subnet edit/delete, dry-run previews and paginated leases; ISC DHCP legacy v4 preview/apply (v6 read-only) with EOL warning |
 | **DNS** | BIND9 forward/reverse zones and A/AAAA/CNAME/MX/TXT/NS/PTR records with serial management |
-| **WireRouter** | WireGuard core router inventory, interfaces, tunnels, peers, routing tables, topology view, full tunnel/split tunnel modes, private DNS, multi-core failover, configuration history and audit (Admin + Operator roles) |
+| **WireRouter** | WireGuard core router inventory, interfaces, tunnels, peers, routing tables, topology view; **read-only backend snapshot**; full tunnel/split tunnel, private DNS, multi-core failover rendered honestly as not-yet-implemented; **basic WireGuard-native CRUD (interfaces + peers, Admin + Operator) implemented** (`POST`/`PATCH`/`PUT`/`DELETE /wirerouter/interfaces|peers`, safe apply + rollback, no private/preshared keys, `wirerouter.*` audit/history); no full-tunnel/private-DNS/failover/route/core CRUD |
 | **Safety** | Preview → validate → backup → apply → verify → rollback, with a persisted transaction state machine |
 | **Security** | Argon2id passwords, cookie sessions + CSRF, rate limiting, RBAC, HTTPS option, full audit log |
 | **Agent** | Root service behind a Unix socket with `SO_PEERCRED` checks, operation allowlist, size/time limits |
@@ -84,7 +84,7 @@ Configuration is read from environment variables where useful — for example `D
 3. **DHCP** — view detected backend, list subnets, calculate a subnet (network, netmask, gateway, suggested pool), preview a change, then apply it. Reservations and leases are available. Both Kea families are supported.
 4. **DNS** — list zones and records, preview a record change (serial is bumped automatically), then apply. Reverse zones can be derived from a network.
 5. **Operations** — review recorded transaction states (including rollbacks); roll back by backup ID when needed.
-6. **WireRouter** (Administrator + Operator) — core router inventory, WireGuard interfaces, tunnels and peers, routing tables, topology view, full/split tunnel modes, private DNS, multi-core failover, configuration history.
+6. **WireRouter** — core router inventory, WireGuard interfaces, tunnels and peers, routing tables, topology view. Read-only snapshot + **basic WireGuard-native CRUD (Administrator + Operator)**; safe apply + rollback; no private/preshared keys. Full/split tunnel, private DNS, multi-core failover not implemented.
 7. **Login History** (Administrator + Operator) — authentication sessions with created/expires timestamps and revocation.
 8. **Administration** (Administrator only) — manage users, sessions and scoped API tokens, change your password, inspect paginated audit logs, and edit non-secret settings.
 
@@ -118,4 +118,4 @@ Tests run in temporary directories with an isolated agent; they never modify hos
 - [Remaining work plan](docs/REMAINING_WORK_PLAN.md)
 - [Progress log](docs/progress.md)
 
-Milestones M1–M12 are implemented and verified. The WireRouter module (WireGuard core routers, interfaces, tunnels, peers, routing, topology, full tunnel, private DNS, multi-core failover, configuration history) has been added to the frontend; backend API endpoints for `/wirerouter/*` are planned but not yet implemented. Build the package with `make deb` (see [packaging/README.md](packaging/README.md)).
+Milestones M1–M12 are implemented and verified. The WireRouter module (WireGuard core routers, interfaces, tunnels, peers, routing, topology, full tunnel, private DNS, multi-core failover, configuration history) has been added to the frontend; a **read-only** WireRouter backend is implemented (`GET /api/v1/wirerouter/*`, `wirerouter.snapshot`, no private keys). **Basic WireGuard-native CRUD (interfaces + peers) implemented** (Admin+Operator; safe apply + backup + rollback; no private/preshared keys; `wirerouter.*` history; `docs/superpowers/specs/2026-12-05-wirerouter-crud-design.md`, `docs/superpowers/plans/2026-12-05-wirerouter-crud.md`). No full-tunnel/private-DNS/failover/route/core CRUD. Build the package with `make deb` (see [packaging/README.md](packaging/README.md)).

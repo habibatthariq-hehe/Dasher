@@ -7,7 +7,7 @@ from ..ipc.operations.adapters.dns.bind9 import BIND9DNSServiceAdapter
 from ..ipc.operations.adapters.isc import ISCDHCPServiceAdapter
 from ..ipc.operations.systemd.service import SystemdServiceAdapter
 from ..ipc.protocol import AgentRequest
-from . import bind9, isc, kea, transaction, wireguard
+from . import bind9, isc, kea, transaction, wireguard, wirerouter_crud
 from .health import service_health
 
 ADAPTERS = {
@@ -93,6 +93,18 @@ def dispatch(settings: AgentSettings, request: AgentRequest) -> dict[str, object
         return bind9.dispatch_bind9(settings, request)
     if operation == "wirerouter.snapshot":
         return wireguard.snapshot(settings)
+    if operation == "wirerouter.interface.create":
+        return wirerouter_crud.interface_create(settings, parameters)
+    if operation == "wirerouter.interface.update":
+        return wirerouter_crud.interface_update(settings, parameters)
+    if operation == "wirerouter.interface.delete":
+        return wirerouter_crud.interface_delete(settings, parameters)
+    if operation == "wirerouter.peer.create":
+        return wirerouter_crud.peer_create(settings, parameters)
+    if operation == "wirerouter.peer.update":
+        return wirerouter_crud.peer_update(settings, parameters)
+    if operation == "wirerouter.peer.delete":
+        return wirerouter_crud.peer_delete(settings, parameters)
     if operation == "systemd.status":
         return {"detected": ADAPTERS["systemd"].detect(), "status": ADAPTERS["systemd"].get_status()}
 

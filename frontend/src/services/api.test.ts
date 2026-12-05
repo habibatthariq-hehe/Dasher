@@ -184,3 +184,36 @@ describe('wirerouter API wiring', () => {
     );
   });
 });
+
+describe('wirerouter CRUD wiring', () => {
+  it('create/update/delete interface + peer with CSRF, no secrets', async () => {
+    const fetchMock = stubFetch({ json: async () => ({ created: true }) });
+
+    await api.createWireRouterInterface({ name: 'wg0', listen_port: 51820 });
+    await api.updateWireRouterInterface('wg0', { listen_port: 51821 });
+    await api.deleteWireRouterInterface('wg0');
+    await api.createWireRouterPeer('wg0', { public_key: 'B'.repeat(43) + '=', allowed_ips: ['10.0.0.2/32'] });
+    await api.updateWireRouterPeer('wg0', 'B'.repeat(43) + '=', { endpoint: 'h:1' });
+    await api.deleteWireRouterPeer('wg0', 'B'.repeat(43) + '=');
+
+    const calls = fetchMock.mock.calls as Array<[string, RequestInit]>;
+    expect(calls.map(([url]) => url)).toEqual([
+      '/api/v1/wirerouter/interfaces',
+      '/api/v1/wirerouter/interfaces/wg0',
+      '/api/v1/wirerouter/interfaces/wg0',
+      '/api/v1/wirerouter/interfaces/wg0/peers',
+      `/api/v1/wirerouter/peers/${encodeURIComponent('B'.repeat(43) + '=')}?interface_id=wg0`,
+      `/api/v1/wirerouter/peers/${encodeURIComponent('B'.repeat(43) + '=')}?interface_id=wg0`,
+    ]);
+    expect((calls[0][1].method as string).toUpperCase()).toBe('POST');
+    expect((calls[1][1].method as string).toUpperCase()).toBe('PATCH');
+    expect((calls[2][1].method as string).toUpperCase()).toBe('DELETE');
+    expect((calls[3][1].method as string).toUpperCase()).toBe('POST');
+    expect((calls[4][1].method as string).toUpperCase()).toBe('PATCH');
+    expect((calls[5][1].method as string).toUpperCase()).toBe('DELETE');
+    // no private key sent/received in interface create
+    const body0 = JSON.parse(calls[0][1].body as string);
+    expect(body0.private_key).toBeUndefined();
+    expect(body0.private_key_status).toBeUndefined();
+  });
+});

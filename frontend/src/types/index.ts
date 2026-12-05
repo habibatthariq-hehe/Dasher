@@ -475,6 +475,41 @@ export interface WireRouterFailover {
   }>;
 }
 
+
+
+// --- WireRouter CRUD (WireGuard-native; no private/preshared key outputs) ---
+
+export interface WireRouterInterfaceCreate {
+  name: string;
+  listen_port?: number;
+  address?: string | null;
+  mtu?: number | null;
+}
+
+export interface WireRouterInterfaceUpdate {
+  listen_port?: number;
+  address?: string | null;
+  mtu?: number | null;
+}
+
+export interface WireRouterPeerCreate {
+  public_key: string;
+  preshared_key?: string | null;
+  endpoint?: string | null;
+  allowed_ips?: string[];
+  persistent_keepalive?: number | null;
+  name?: string | null;
+  interface_id?: string;
+}
+
+export interface WireRouterPeerUpdate {
+  preshared_key?: string | null;
+  endpoint?: string | null;
+  allowed_ips?: string[];
+  persistent_keepalive?: number | null;
+  name?: string | null;
+}
+
 export interface WireRouterConfigRevision {
   revision_id: string;
   core_id?: string;

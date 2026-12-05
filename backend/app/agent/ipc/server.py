@@ -8,13 +8,7 @@ from pathlib import Path
 from ..core.audit import append_audit
 from ..core.config import AgentSettings, agent_settings
 from ..operations.handlers import dispatch
-from .protocol import AgentResponse, parse_request
-
-
-class AgentError(Exception):
-    def __init__(self, code: str, message: str):
-        super().__init__(message)
-        self.code = code
+from .protocol import AgentError, AgentResponse, parse_request
 
 
 class AgentServer:

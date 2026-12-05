@@ -11,10 +11,17 @@ from .auth import (
 )
 from .dns import Candidate, RecordCreate, RecordUpdate, ZoneApply, ZoneCreate, ZoneUpdate
 from .subnet import ReservationCreate, SubnetApply, SubnetCalculateParams, SubnetCandidate, SubnetCreate, SubnetUpdate
+from .wirerouter import (
+    WireRouterInterfaceCreate,
+    WireRouterInterfaceUpdate,
+    WireRouterPeerCreate,
+    WireRouterPeerUpdate,
+)
 
 __all__ = [
     "UserLogin", "UserOut", "TokenOut", "SettingsUpdate", "PasswordChange", "SessionOut",
     "ApiTokenCreate", "ApiTokenOut", "ApiTokenCreated",
     "SubnetCreate", "SubnetUpdate", "SubnetApply", "SubnetCandidate", "ReservationCreate", "SubnetCalculateParams",
     "ZoneCreate", "ZoneUpdate", "RecordCreate", "RecordUpdate", "Candidate", "ZoneApply",
+    "WireRouterInterfaceCreate", "WireRouterInterfaceUpdate", "WireRouterPeerCreate", "WireRouterPeerUpdate",
 ]
