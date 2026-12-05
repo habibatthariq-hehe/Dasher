@@ -455,3 +455,162 @@ class DispatchTest(unittest.TestCase):
         with patch.object(wireguard, "snapshot", return_value={"available": True}) as s:
             self.assertEqual(dispatch(object(), self._req("wirerouter.snapshot")), {"available": True})
             s.assert_called_once()
+
+
+# ------------------------------------------------------------ Task 7: REST CRUD + RBAC + audit
+import os  # noqa: E402
+import tempfile as _tempfile  # noqa: E402
+from dataclasses import replace as _replace  # noqa: E402
+from unittest.mock import patch as _patch  # noqa: E402
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+import backend.app.core.config as core_config  # noqa: E402
+from backend.app.core.database import init_database, reset_engine  # noqa: E402
+from backend.app.main import app  # noqa: E402
+from backend.app.services.agent_client import AgentError as AgentApiError  # noqa: E402
+from backend.app.models import AuditLog  # noqa: E402
+from backend.app.core.database import SessionLocal  # noqa: E402
+
+WR_DB = Path(_tempfile.gettempdir()) / "dasher-wirerouter-crud-test.db"
+KEY_B = "B" * 43 + "="
+
+
+def _snapshot_result(**over):
+    base = {"available": True, "reason": None, "cores": [], "interfaces": [], "tunnels": [],
+            "peers": [], "routes": [], "topology": {}, "failover": {}, "dashboard": {}}
+    base.update(over)
+    return base
+
+
+class WireRouterApiCrudTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        WR_DB.unlink(missing_ok=True)
+        os.environ["DASHER_DB_PATH"] = str(WR_DB)
+        core_config.settings = _replace(core_config.settings, db_path=str(WR_DB))
+        reset_engine(); init_database()
+        cls.client = TestClient(app)
+        r = cls.client.post("/api/v1/auth/bootstrap", json={"username": "admin", "password": "AdminPass1234"})
+        assert r.status_code == 200, r.text
+
+    def _csrf(self):
+        return self.client.cookies.get("dasher_csrf")
+
+    def _hdr(self):
+        return {"X-CSRF-Token": self._csrf()}
+
+    def test_create_interface(self):
+        import backend.app.api.v1.wirerouter as wr
+        with _patch.object(wr, "call_agent", return_value={"interface_id": "wg0", "created": True, "public_key": KEY_B}) as m:
+            r = self.client.post("/api/v1/wirerouter/interfaces", json={"name": "wg0", "listen_port": 51820}, headers=self._hdr())
+        self.assertEqual(r.status_code, 201, r.text)
+        self.assertTrue(r.json()["created"])
+        self.assertNotIn("private_key", json.dumps(r.json()))
+        self.assertEqual(m.call_args.args[0], "wirerouter.interface.create")
+
+    def test_create_interface_invalid_422(self):
+        r = self.client.post("/api/v1/wirerouter/interfaces", json={"name": "bad/name"}, headers=self._hdr())
+        self.assertEqual(r.status_code, 422)
+
+    def test_update_interface(self):
+        import backend.app.api.v1.wirerouter as wr
+        with _patch.object(wr, "call_agent", return_value={"interface_id": "wg0", "updated": True}):
+            r = self.client.patch("/api/v1/wirerouter/interfaces/wg0", json={"listen_port": 51821}, headers=self._hdr())
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue(r.json()["updated"])
+
+    def test_delete_interface(self):
+        import backend.app.api.v1.wirerouter as wr
+        with _patch.object(wr, "call_agent", return_value={"interface_id": "wg0", "deleted": True}):
+            r = self.client.delete("/api/v1/wirerouter/interfaces/wg0", headers=self._hdr())
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue(r.json()["deleted"])
+
+    def test_create_peer(self):
+        import backend.app.api.v1.wirerouter as wr
+        with _patch.object(wr, "call_agent", return_value={"peer_id": KEY_B, "created": True}) as m:
+            r = self.client.post("/api/v1/wirerouter/interfaces/wg0/peers",
+                                 json={"public_key": KEY_B, "allowed_ips": ["10.0.0.2/32"]}, headers=self._hdr())
+        self.assertEqual(r.status_code, 201, r.text)
+        self.assertEqual(m.call_args.args[0], "wirerouter.peer.create")
+        params = m.call_args.args[1]
+        self.assertEqual(params["interface_id"], "wg0")
+        self.assertEqual(params["public_key"], KEY_B)
+        self.assertNotIn("preshared_key", json.dumps(r.json()))
+
+    def test_update_peer_and_delete_peer(self):
+        import backend.app.api.v1.wirerouter as wr
+        with _patch.object(wr, "call_agent", return_value={"peer_id": KEY_B, "updated": True}):
+            r = self.client.patch(f"/api/v1/wirerouter/peers/{KEY_B}?interface_id=wg0",
+                                  json={"endpoint": "h:1"}, headers=self._hdr())
+        self.assertEqual(r.status_code, 200, r.text)
+        with _patch.object(wr, "call_agent", return_value={"peer_id": KEY_B, "deleted": True}):
+            r = self.client.delete(f"/api/v1/wirerouter/peers/{KEY_B}?interface_id=wg0", headers=self._hdr())
+        self.assertEqual(r.status_code, 200, r.text)
+
+    def test_agent_error_mapping_and_audit(self):
+        import backend.app.api.v1.wirerouter as wr
+        # 502
+        with _patch.object(wr, "call_agent", side_effect=AgentApiError("agent_unavailable", "down")):
+            r = self.client.post("/api/v1/wirerouter/interfaces", json={"name": "wg9"}, headers=self._hdr())
+        self.assertEqual(r.status_code, 502)
+        # 404 not_found
+        with _patch.object(wr, "call_agent", side_effect=AgentApiError("not_found", "nope")):
+            r = self.client.delete("/api/v1/wirerouter/interfaces/nope", headers=self._hdr())
+        self.assertEqual(r.status_code, 404)
+        # 409 conflict
+        with _patch.object(wr, "call_agent", side_effect=AgentApiError("conflict", "dup")):
+            r = self.client.post("/api/v1/wirerouter/interfaces", json={"name": "wg9"}, headers=self._hdr())
+        self.assertEqual(r.status_code, 409)
+        # 422 invalid_parameters
+        with _patch.object(wr, "call_agent", side_effect=AgentApiError("invalid_parameters", "bad")):
+            r = self.client.post("/api/v1/wirerouter/interfaces", json={"name": "wg9"}, headers=self._hdr())
+        self.assertEqual(r.status_code, 422)
+
+    def test_audit_written_wirerouter_prefix_no_secrets(self):
+        import backend.app.api.v1.wirerouter as wr
+        with _patch.object(wr, "call_agent", return_value={"peer_id": KEY_B, "created": True}):
+            self.client.post("/api/v1/wirerouter/interfaces/wg0/peers",
+                             json={"public_key": KEY_B, "preshared_key": "D" * 43 + "=", "allowed_ips": []},
+                             headers=self._hdr())
+        db = SessionLocal()
+        try:
+            rows = db.query(AuditLog).filter(AuditLog.action.like("wirerouter.%")).all()
+            actions = {r.action for r in rows}
+            self.assertIn("wirerouter.peer.create", actions)
+            blob = json.dumps([{c.name: getattr(r, c.name) for c in r.__table__.columns} for r in rows], default=str)
+            self.assertNotIn("D" * 43 + "=", blob)  # no preshared in audit
+            self.assertNotIn("preshared_key", blob)
+        finally:
+            db.close()
+
+    def test_viewer_forbidden_unauthenticated_401_csrf_403(self):
+        import backend.app.api.v1.wirerouter as wr
+        # unauthenticated
+        anon = TestClient(app)
+        r = anon.post("/api/v1/wirerouter/interfaces", json={"name": "wg0"}, headers={"X-CSRF-Token": "x"})
+        self.assertEqual(r.status_code, 401)
+        # create viewer
+        with _patch.object(wr, "call_agent", return_value=_snapshot_result()):
+            csrf = self._csrf()
+            self.client.post("/api/v1/auth/users?role=Viewer", json={"username": "wview", "password": "ViewerPass123"},
+                             headers={"X-CSRF-Token": csrf})
+        viewer = TestClient(app)
+        viewer.post("/api/v1/auth/login", json={"username": "wview", "password": "ViewerPass123"})
+        vc = viewer.cookies.get("dasher_csrf")
+        with _patch.object(wr, "call_agent", return_value={"created": True}):
+            r = viewer.post("/api/v1/wirerouter/interfaces", json={"name": "wg0"}, headers={"X-CSRF-Token": vc})
+        self.assertEqual(r.status_code, 403)  # Viewer forbidden
+        # CSRF missing on admin cookie mutation
+        with _patch.object(wr, "call_agent", return_value={"created": True}):
+            r = self.client.post("/api/v1/wirerouter/interfaces", json={"name": "wg0"})  # no CSRF header
+        self.assertEqual(r.status_code, 403)
+
+    def test_readonly_gets_still_work(self):
+        import backend.app.api.v1.wirerouter as wr
+        with _patch.object(wr, "call_agent", return_value=_snapshot_result(
+                dashboard={"total_cores": 1}, cores=[], interfaces=[], tunnels=[], peers=[], routes=[],
+                topology={}, failover={"state": "unknown"}, available=True, reason=None)):
+            self.assertEqual(self.client.get("/api/v1/wirerouter/dashboard").status_code, 200)
+            self.assertEqual(self.client.get("/api/v1/wirerouter/cores").status_code, 200)
