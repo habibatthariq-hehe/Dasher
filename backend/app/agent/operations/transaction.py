@@ -88,6 +88,10 @@ def _staged_path(settings: AgentSettings, candidate_id: object) -> Path:
     return _resolve(Path(settings.staging_dir), f"{_identifier(candidate_id)}.conf")
 
 
+def _staged_meta_path(settings: AgentSettings, candidate_id: object) -> Path:
+    return _resolve(Path(settings.staging_dir), f"{_identifier(candidate_id)}.meta.json")
+
+
 def _backup_path(settings: AgentSettings, backup_id: object) -> Path:
     return _resolve(Path(settings.backup_dir), f"{_identifier(backup_id)}.bak")
 
@@ -185,13 +189,9 @@ def stage(settings: AgentSettings, parameters: dict[str, object], operation_id: 
     content = parameters.get("content")
     if not isinstance(content, str):
         raise ValueError("content must be a string")
+    validate_content(settings, config_key, content)
     record = _operation_record(operation_id or uuid.uuid4().hex, str(config_key))
     _transition(settings, record, OperationState.VALIDATING)
-    try:
-        validate_content(settings, config_key, content)
-    except Exception as exc:
-        _transition(settings, record, OperationState.RECOVERY_REQUIRED, str(exc))
-        raise
     base = Path(settings.staging_dir)
     base.mkdir(parents=True, exist_ok=True, mode=0o700)
     candidate_id = uuid.uuid4().hex
@@ -203,8 +203,7 @@ def stage(settings: AgentSettings, parameters: dict[str, object], operation_id: 
         os.fsync(handle.fileno())
     record["candidate_id"] = candidate_id
     record["candidate_checksum"] = hashlib.sha256(content.encode("utf-8")).hexdigest()
-    metadata_check = _operations_dir(settings) / f"{candidate_id}.json"
-    record["candidate_checksum"] = hashlib.sha256(content.encode("utf-8")).hexdigest()
+    metadata_check = _staged_meta_path(settings, candidate_id)
     diff = parameters.get("diff")
     if isinstance(diff, dict):
         record["diff"] = diff
@@ -306,7 +305,7 @@ def apply(
     config_key = str(parameters.get("config"))
     with _config_lock(config_key):
         candidate_id = str(parameters.get("candidate_id"))
-        staged_meta_path = _operations_dir(settings) / f"{candidate_id}.json"
+        staged_meta_path = _staged_meta_path(settings, candidate_id)
         staged_operation_id = None
         if staged_meta_path.is_file():
             staged_operation_id = json.loads(staged_meta_path.read_text()).get("operation_id")

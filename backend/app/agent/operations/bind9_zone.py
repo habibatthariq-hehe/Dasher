@@ -33,8 +33,9 @@ def validate_record(name: str, record_type: str, value: str, zone: str = "") -> 
         target = value.rstrip(".")
         if not valid_dns_name(target):
             raise ValueError("invalid target name")
-        if zone and target.endswith(zone.rstrip(".")):
-            raise ValueError("CNAME/NS/PTR target must be outside the zone" if record_type == "CNAME" else "invalid target")
+        zone_clean = zone.rstrip(".")
+        if record_type == "CNAME" and zone_clean and (target == zone_clean or target.endswith(f".{zone_clean}")):
+            raise ValueError("CNAME target must be outside the zone")
     elif record_type == "MX":
         parts = value.split()
         if len(parts) != 2 or not parts[0].isdigit() or not valid_dns_name(parts[1].rstrip(".")):

@@ -28,8 +28,8 @@ Dasher Manager has three components:
 
 | Component | Command | Default Address / Socket |
 |---|---|---|
-| **Backend API** | `make run-backend` | `http://127.0.0.1:8000` |
-| **Frontend (Vite dev server)** | `make run-frontend` | `http://127.0.0.1:5173` (proxies `/api` to `:8000`) |
+| **Backend API** | `make run-backend` | `http://127.0.0.1:8000` + local IP/VPN; bind `DASHER_BIND_HOST` (default `0.0.0.0`) `DASHER_BIND_PORT` |
+| **Frontend (Vite dev server)** | `make run-frontend` | `http://localhost:5173` + local IP/VPN (`--host`); proxies `/api` to `:8000` |
 | **Privileged Agent** | `make run-agent` | `/run/Dasher-manager/agent.sock` |
 
 ### Option A: Isolated Local Development (Recommended, No Root Required)

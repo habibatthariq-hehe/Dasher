@@ -14,10 +14,10 @@ install-frontend:
 	cd frontend && npm ci
 
 migrate:
-	cd backend && alembic upgrade head
+	cd backend && ../.venv/bin/python -m alembic upgrade head
 
 run-backend:
-	$(PYTHON) -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+	$(PYTHON) -m uvicorn backend.app.main:app --host $${DASHER_BIND_HOST:-0.0.0.0} --port $${DASHER_BIND_PORT:-8000}
 
 run-agent:
 	$(PYTHON) -m backend.app.agent.main

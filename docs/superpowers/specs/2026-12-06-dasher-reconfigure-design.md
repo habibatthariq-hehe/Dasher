@@ -1,3 +1,5 @@
+**STATUS: CANCELED.** `dpkg-reconfigure` approach dropped by user. Replaced by simpler network-bind feature: `DASHER_BIND_HOST`/`DASHER_BIND_PORT`, default `0.0.0.0`, reachable on local IP/VPN, not only localhost. See `docs/progress.md`. Not executed.
+
 # Dasher webapp `dpkg-reconfigure` setup + local-IP/VPN access (Approach A)
 
 **Status:** Approved (Option A + proposed recommendation). Builds on existing `.deb` `dasher-manager`.

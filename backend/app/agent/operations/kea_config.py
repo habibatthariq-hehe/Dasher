@@ -1,3 +1,4 @@
+import csv
 import ipaddress
 import json
 import zlib
@@ -294,11 +295,30 @@ def _valid_mac(value: str) -> bool:
 
 def list_leases(lease_file: str) -> list[dict[str, Any]]:
     try:
-        with open(lease_file, encoding="utf-8") as handle:
-            lines = handle.read().splitlines()
+        with open(lease_file, encoding="utf-8", newline="") as handle:
+            text = handle.read()
     except OSError:
         return []
-    leases: list[dict[str, Any]] = []
+    lines = text.splitlines()
+    if lines and lines[0].lstrip().startswith("address,"):
+        leases: list[dict[str, Any]] = []
+        for row in csv.DictReader(lines):
+            address = (row.get("address") or "").strip()
+            if not address:
+                continue
+            entry: dict[str, Any] = {"address": address}
+            if row.get("hwaddr"):
+                entry["hwaddr"] = row["hwaddr"].strip()
+            if row.get("duid"):
+                entry["duid"] = row["duid"].strip()
+            if row.get("hostname"):
+                entry["hostname"] = row["hostname"].strip()
+            if row.get("state") is not None and row["state"] != "":
+                entry["state"] = row["state"].strip()
+            leases.append(entry)
+        return leases
+
+    leases = []
     current: dict[str, Any] = {}
     for line in lines:
         stripped = line.strip()

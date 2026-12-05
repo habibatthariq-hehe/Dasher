@@ -547,20 +547,20 @@ def _peer_delete_inner(settings: object, params: dict) -> dict:
 
 
 def peer_create(settings: object, params: dict) -> dict:
-    interface = params.get("interface_id") or params.get("interface")
-    with _iface_lock(str(interface)):
+    interface = validate_interface_name(params.get("interface_id") or params.get("interface"))
+    with _iface_lock(interface):
         return _peer_create_inner(settings, params)
 
 
 def peer_update(settings: object, params: dict) -> dict:
-    interface = params.get("interface_id") or params.get("interface")
-    with _iface_lock(str(interface)):
+    interface = validate_interface_name(params.get("interface_id") or params.get("interface"))
+    with _iface_lock(interface):
         return _peer_update_inner(settings, params)
 
 
 def peer_delete(settings: object, params: dict) -> dict:
-    interface = params.get("interface_id") or params.get("interface")
-    with _iface_lock(str(interface)):
+    interface = validate_interface_name(params.get("interface_id") or params.get("interface"))
+    with _iface_lock(interface):
         return _peer_delete_inner(settings, params)
 
 

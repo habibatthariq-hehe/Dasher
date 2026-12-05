@@ -61,16 +61,23 @@ def dispatch(settings: AgentSettings, request: AgentRequest) -> dict[str, object
     if operation == "config.apply.staged":
         config_key = parameters.get("config", "kea")
         applied = transaction.apply(settings, {**parameters, "config": config_key})
-        family = 6 if config_key == "kea6" else 4
+        family = 6 if config_key in ("kea6", "isc6") else 4
+        if applied.get("dry_run"):
+            return {
+                **applied,
+                "family": family,
+                "reload": "skipped: dry run",
+                "health": {"unit": str(config_key), "active": False, "detail": "dry run"},
+            }
         if config_key in ("kea", "kea6"):
             reload = kea._reload_kea(settings, family)
             health = service_health(settings, f"kea-dhcp{family}.service")
         elif config_key in ("isc", "isc6"):
             reload = isc._reload(settings, family)
-            health = service_health(settings, f"isc-dhcp-server{'-6' if family == 6 else ''}.service")
+            health = service_health(settings, f"isc-dhcp-server{'6' if family == 6 else ''}.service")
         else:
             reload = "skipped: unsupported config"
-            health = {"unit": config_key, "active": False, "detail": "not checked"}
+            health = {"unit": str(config_key), "active": False, "detail": "not checked"}
         return {**applied, "family": family, "reload": reload, "health": health}
     if operation == "config.apply.plan":
         steps = parameters.get("steps")
@@ -106,7 +113,11 @@ def dispatch(settings: AgentSettings, request: AgentRequest) -> dict[str, object
     if operation == "wirerouter.peer.delete":
         return wirerouter_crud.peer_delete(settings, parameters)
     if operation == "systemd.status":
-        return {"detected": ADAPTERS["systemd"].detect(), "status": ADAPTERS["systemd"].get_status()}
+        executable = shutil.which("systemctl")
+        if executable is None:
+            return {"detected": False, "status": {"detected": False, "status": "unavailable"}}
+        state = _systemd(["is-system-running"])
+        return {"detected": "systemd", "status": {"detected": True, "status": state}}
 
     if operation == "systemd.restart":
         unit = parameters.get("unit")

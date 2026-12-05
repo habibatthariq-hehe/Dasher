@@ -6,7 +6,7 @@ from pathlib import Path
 
 from ..core.config import AgentSettings
 from ..ipc.protocol import AgentRequest
-from . import bind9_zone
+from . import bind9_zone, transaction
 from .diff import unified_diff
 from .health import service_health
 
@@ -139,6 +139,32 @@ def _zone_records(settings: AgentSettings, zone: str) -> dict:
     return {"zone": zone, **bind9_zone.parse_zone(path.read_text(encoding="utf-8"))}
 
 
+def _remove_zone_block(conf_content: str, zone: str) -> tuple[str, bool]:
+    pattern = re.compile(rf'(?m)^[ \t]*zone\s+"{re.escape(zone)}"\s*\{{')
+    match = pattern.search(conf_content)
+    if not match:
+        return conf_content, False
+    start = match.start()
+    if start > 0 and conf_content[start - 1] == "\n":
+        start -= 1
+    depth = 0
+    end = None
+    for index in range(match.end() - 1, len(conf_content)):
+        char = conf_content[index]
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                end = index + 1
+                break
+    if end is None:
+        return conf_content, False
+    while end < len(conf_content) and conf_content[end] in " \t;":
+        end += 1
+    return conf_content[:start] + conf_content[end:], True
+
+
 def _apply_zone(settings: AgentSettings, zone: str, content: str) -> dict:
     zone_file = _zone_path(settings, zone)
     if zone_file.exists():
@@ -202,8 +228,7 @@ def dispatch_bind9(settings: AgentSettings, request: AgentRequest) -> dict:
         return {"candidate_id": staged, "zone": zone, "preview": candidate, "diff": unified_diff(content, candidate), "validation": validation}
     if operation == "dns.bind9.zone.apply":
         zone = str(parameters["zone"])
-        candidate_id = str(parameters["candidate_id"])
-        candidate = Path(settings.staging_dir) / f"{candidate_id}.conf"
+        candidate = transaction._staged_path(settings, parameters.get("candidate_id"))
         if not candidate.is_file():
             raise ValueError("candidate not found")
         content = candidate.read_text(encoding="utf-8")
@@ -256,9 +281,7 @@ def dispatch_bind9(settings: AgentSettings, request: AgentRequest) -> dict:
         )
         conf = _named_conf(settings)
         conf_content = conf.read_text(encoding="utf-8") if conf.is_file() else ""
-        updated_conf, removed = re.subn(
-            rf'\n?zone\s+"{re.escape(zone)}"\s*\{{[^}}]*\}}\s*;?', "", conf_content
-        )
+        updated_conf, removed = _remove_zone_block(conf_content, zone)
         zone_file.unlink()
         if removed:
             temp = conf.with_suffix(".conf.tmp")

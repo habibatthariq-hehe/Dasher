@@ -1,3 +1,5 @@
+**STATUS: CANCELED.** `dpkg-reconfigure` approach dropped by user. Replaced by simpler network-bind feature: `DASHER_BIND_HOST`/`DASHER_BIND_PORT`, default `0.0.0.0`, reachable on local IP/VPN, not only localhost. See `docs/progress.md`. Not executed.
+
 # Dasher webapp dpkg-reconfigure + local-IP/VPN access Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

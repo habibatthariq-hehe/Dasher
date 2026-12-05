@@ -262,3 +262,15 @@ See `docs/RUNNING_ON_DEBIAN.md` for the complete walkthrough.
 - Non-blocking: Vite warns about a ~651 KB JS chunk (Recharts); `datetime.utcnow()` deprecation warnings; Kea config rewrites drop comments (values are preserved), making the first structured diff large.
 - The VM sudo password was passed on the command line for Ansible; rotate it if the VM is anyone else's.
 - See `REMAINING_WORK_PLAN.md` for the post-MVP improvement backlog (WireRouter basic CRUD plan, diff previews, further adapter depth, observability, platform extensions).
+
+## Post-MVP — Network bind: local IP + VPN (dpkg-reconfigure canceled)
+
+- **`dpkg-reconfigure` canceled.** Saved `docs/superpowers/specs/2026-12-06-dasher-reconfigure-design.md` + `docs/superpowers/plans/2026-12-06-dasher-reconfigure.md` marked **CANCELED**. 
+- **Simpler feature:** app reachable on **local IP / VPN, not only localhost.** 
+- `DASHER_BIND_HOST` (default **`0.0.0.0`** = all interfaces incl machine-assigned IP + VPN; set specific local/VPN IP to narrow) + `DASHER_BIND_PORT` (default `8000`). 
+- `packaging/systemd/dasher-backend.service`: no `--host 127.0.0.1`; `--host ${DASHER_BIND_HOST:-0.0.0.0} --port ${DASHER_BIND_PORT:-8000}` + `Environment=`. 
+- `make run-backend` uses `DASHER_BIND_HOST`/`DASHER_BIND_PORT`. `backend/app/main.py __main__` `DASHER_BIND_HOST`. 
+- `frontend/vite.config.ts` `server.host: true`; `make run-frontend` Vite `--host`. 
+- `packaging/config/config.yaml` `backend.host: 0.0.0.0`. 
+- **Not in scope:** firewall, VPN setup, TLS proxy, `require_https`/`cookie_secure`, `bootstrap`, agent networking. `RestrictAddressFamilies`. `127.0.0.1` still works. 
+- TDD `test_packaging::BindAddressTest`. `make test` 212 OK, `ruff`, `make test-frontend` 28, `make build`, `make deb-verify`. 

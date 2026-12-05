@@ -74,6 +74,7 @@ class AgentServer:
     def _handle_connection(self, connection: socket.socket) -> None:
         peer = None
         request_id = ""
+        operation = "invalid_request"
         try:
             peer = self._peer_credentials(connection)
             if peer is None or peer[1] != self.settings.backend_uid:
@@ -84,15 +85,16 @@ class AgentServer:
             raw = self._read_request(connection)
             request = parse_request(raw, self.settings.max_request_bytes)
             request_id = request.request_id
+            operation = request.operation
             result = dispatch(self.settings, request)
             response = AgentResponse(request_id=request_id, status="ok", result=result)
-            append_audit(self.settings, request.operation, request_id, peer, "success")
+            append_audit(self.settings, operation, request_id, peer, "success")
         except AgentError as exc:
             response = AgentResponse(request_id=request_id, status="error", error=str(exc), code=exc.code)
-            append_audit(self.settings, "invalid_request", request_id, peer, exc.code, str(exc))
+            append_audit(self.settings, operation, request_id, peer, exc.code, str(exc))
         except (ValueError, TypeError) as exc:
             response = AgentResponse(request_id=request_id, status="error", error=str(exc), code="invalid_parameters")
-            append_audit(self.settings, "invalid_request", request_id, peer, "invalid_parameters", str(exc))
+            append_audit(self.settings, operation, request_id, peer, "invalid_parameters", str(exc))
         except Exception as exc:
             response = AgentResponse(
                 request_id=request_id,
@@ -101,7 +103,7 @@ class AgentServer:
                 code="internal_error",
             )
             detail = f"{type(exc).__name__}: {exc}"
-            append_audit(self.settings, "invalid_request", request_id, peer, "internal_error", detail)
+            append_audit(self.settings, operation, request_id, peer, "internal_error", detail)
         finally:
             try:
                 connection.settimeout(self.settings.socket_timeout)

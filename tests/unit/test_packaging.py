@@ -79,3 +79,10 @@ class PackagingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class BindAddressTest(unittest.TestCase):
+    def test_backend_not_only_localhost(self):
+        svc = (ROOT / "packaging" / "systemd" / "dasher-backend.service").read_text()
+        self.assertNotIn("--host 127.0.0.1", svc)
+        self.assertIn("DASHER_BIND_HOST", svc)
+        self.assertNotIn("DASHER_BIND_HOST=127.0.0.1", svc)

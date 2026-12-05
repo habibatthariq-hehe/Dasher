@@ -73,7 +73,7 @@ dpkg-deb -I dist-deb/dasher-manager_0.1.0_amd64.deb     # metadata
 dpkg-deb -c dist-deb/dasher-manager_0.1.0_amd64.deb     # contents
 sudo apt install ./dist-deb/dasher-manager_0.1.0_amd64.deb
 systemctl status dasher-backend dasher-agent
-curl http://127.0.0.1:8000/health
+curl http://127.0.0.1:8000/health   # also reachable on the machine IP + VPN; bound 0.0.0.0 (DASHER_BIND_HOST/DASHER_BIND_PORT)
 ```
 
 Test install/upgrade/remove/purge in a disposable Debian VM; never on a host

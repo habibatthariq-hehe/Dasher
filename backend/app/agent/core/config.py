@@ -28,6 +28,19 @@ def _json_env(name: str, default: dict[str, str]) -> dict[str, str]:
     return dict(default)
 
 
+def _json_list_env(name: str, default: list[str]) -> list[str]:
+    raw = os.getenv(name)
+    if not raw:
+        return list(default)
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        return list(default)
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return value
+    return list(default)
+
+
 def _resolve_uid() -> int:
     configured = _int_env("DASHER_BACKEND_UID")
     if configured is not None:
@@ -85,7 +98,7 @@ class AgentSettings:
     wireguard_dir: str = os.getenv("DASHER_WIREGUARD_DIR", "/etc/wireguard")
     config_paths: dict[str, str] = field(default_factory=lambda: {**DEFAULT_CONFIGS, **_json_env("DASHER_AGENT_CONFIGS", {})})
     service_units: frozenset[str] = field(default_factory=lambda: frozenset(
-        json.loads(os.getenv("DASHER_AGENT_UNITS", json.dumps(DEFAULT_UNITS)))
+        _json_list_env("DASHER_AGENT_UNITS", DEFAULT_UNITS)
     ))
 
 

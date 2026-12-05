@@ -106,7 +106,7 @@ export DASHER_DB_PATH=$PWD/Dasher.db
 make run-backend
 ```
 
-Backend listens on `http://127.0.0.1:8000`. Health check:
+Backend binds **`0.0.0.0:8000`** (`DASHER_BIND_HOST`/`DASHER_BIND_PORT`); reachable on **localhost, the machine's local IP, and VPN**. `http://127.0.0.1:8000` still works. **Not only localhost.** Firewall/VPN source restriction is separate. Health check:
 
 ```bash
 curl http://127.0.0.1:8000/health

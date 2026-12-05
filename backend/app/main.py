@@ -98,4 +98,8 @@ async def frontend(full_path: str):
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="127.0.0.1", port=8000)
+    uvicorn.run(
+        app,
+        host=os.getenv("DASHER_BIND_HOST", "0.0.0.0"),
+        port=int(os.getenv("DASHER_BIND_PORT", "8000")),
+    )

@@ -1,5 +1,6 @@
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 from ..core.config import AgentSettings
@@ -68,14 +69,17 @@ def _detect(settings: AgentSettings, family: int) -> dict:
 
 def _native_validate(content: str, family: int) -> dict:
     executable = shutil.which("dhcpd")
-    config_file = "/etc/dhcp/dhcpd6.conf" if family == 6 else "/etc/dhcp/dhcpd.conf"
     if executable is None:
         return {"available": False, "valid": True, "message": "native validator not installed; syntax check only"}
     syntax_ok = isc_config.validate_content(content, family)
+    candidate_path: str | None = None
     try:
+        with tempfile.NamedTemporaryFile("w", suffix=".conf", delete=False, encoding="utf-8") as handle:
+            handle.write(content)
+            candidate_path = handle.name
+        command = [executable, *(["-6"] if family == 6 else []), "-t", "-cf", candidate_path]
         result = subprocess.run(
-            [executable, "-t", "-cf", config_file],
-            input=content,
+            command,
             capture_output=True,
             text=True,
             timeout=10,
@@ -84,6 +88,12 @@ def _native_validate(content: str, family: int) -> dict:
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return {"available": True, "valid": bool(syntax_ok), "message": str(exc)}
+    finally:
+        if candidate_path is not None:
+            try:
+                Path(candidate_path).unlink(missing_ok=True)
+            except OSError:
+                pass
     return {
         "available": True,
         "valid": result.returncode == 0,
@@ -137,6 +147,8 @@ def dispatch_isc(settings: AgentSettings, request: AgentRequest) -> dict:
     if operation == "dhcp.isc.validate":
         return _native_validate(str(parameters.get("content", "")), family)
     if operation == "dhcp.isc.subnet.preview":
+        if family == 6:
+            raise ValueError("ISC DHCPv6 is read-only")
         original = _read(settings, family)
         candidate = isc_config.add_subnet(
             original,
@@ -151,6 +163,8 @@ def dispatch_isc(settings: AgentSettings, request: AgentRequest) -> dict:
         diff = unified_diff(original, candidate)
         return {"candidate_id": _stage_candidate(settings, candidate, family, diff), "preview": candidate, "diff": diff, "family": family, "validation": validation}
     if operation == "dhcp.isc.subnet.delete":
+        if family == 6:
+            raise ValueError("ISC DHCPv6 is read-only")
         original = _read(settings, family)
         candidate = isc_config.delete_subnet(original, str(parameters["subnet"]), family)
         diff = unified_diff(original, candidate)
