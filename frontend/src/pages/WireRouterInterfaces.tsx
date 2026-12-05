@@ -27,7 +27,7 @@ export default function WireRouterInterfacesPage() {
   const createMut = useMutation({
     mutationFn: () => api.createWireRouterInterface({
       name: form.name.trim(),
-      listen_port: Number(form.listen_port) || 51820,
+      listen_port: Number.isFinite(Number(form.listen_port)) && form.listen_port.trim() !== '' ? Number(form.listen_port) : 51820,
       ...(form.address.trim() ? { address: form.address.trim() } : {}),
       ...(form.mtu.trim() ? { mtu: Number(form.mtu) } : {}),
     }),
@@ -39,9 +39,9 @@ export default function WireRouterInterfacesPage() {
     mutationFn: () => {
       if (!editing) return Promise.reject(new Error('no interface'));
       return api.updateWireRouterInterface(editing.interface_id, {
-        listen_port: Number(form.listen_port) || editing.listen_port,
+        listen_port: form.listen_port.trim() !== '' && Number.isFinite(Number(form.listen_port)) ? Number(form.listen_port) : editing.listen_port,
         address: form.address.trim() ? form.address.trim() : null,
-        mtu: form.mtu.trim() ? Number(form.mtu) : null,
+        mtu: form.mtu.trim() && Number.isFinite(Number(form.mtu)) ? Number(form.mtu) : null,
       });
     },
     onSuccess: (_d, _v, _c) => onDone(`Saved changes to ${editing?.name ?? 'interface'}`),

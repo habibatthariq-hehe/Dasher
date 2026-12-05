@@ -59,7 +59,7 @@ export default function WireRouterTunnelsPage() {
         ...(form.endpoint !== undefined ? { endpoint: form.endpoint.trim() ? form.endpoint.trim() : null } : {}),
         allowed_ips: splitIps(form.allowed_ips),
         persistent_keepalive: form.persistent_keepalive.trim() ? Number(form.persistent_keepalive) : null,
-        ...(form.preshared_key.trim() ? { preshared_key: form.preshared_key.trim() } : {}),
+        preshared_key: form.preshared_key.trim() ? form.preshared_key.trim() : null,
         name: form.name.trim() ? form.name.trim() : null,
       });
     },
@@ -116,7 +116,7 @@ export default function WireRouterTunnelsPage() {
             <label className="text-sm text-slate-300">Interface
               <select aria-label="Interface" className="mt-1 w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100"
                 value={form.interface_id} disabled={!!editing} onChange={(e) => setForm((f) => ({ ...f, interface_id: e.target.value }))}>
-                {interfaces.length ? interfaces.map((i) => <option key={i} value={i}>{i}</option>) : <option value="">wg0</option>}
+                {interfaces.length ? interfaces.map((i) => <option key={i} value={i}>{i}</option>) : <option value="" disabled>No interfaces available</option>}
               </select>
             </label>
             <label className="text-sm text-slate-300">Public key

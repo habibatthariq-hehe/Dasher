@@ -46,6 +46,14 @@ def validate_interface_name(name: object) -> str:
 def validate_key(key: object, label: str) -> str:
     if not isinstance(key, str) or not KEY_RE.fullmatch(key):
         raise ValueError(f"invalid {label}: expected base64 WireGuard key (44 chars, ending '=')")
+    # WireGuard keys are base64-encoded 32-byte values; reject bad padding/trailing bits + wrong length.
+    import base64
+    try:
+        decoded = base64.b64decode(key, validate=True)
+    except (ValueError, base64.binascii.Error) as exc:
+        raise ValueError(f"invalid {label}: not valid base64") from exc
+    if len(decoded) != 32:
+        raise ValueError(f"invalid {label}: expected 32-byte WireGuard key")
     return key
 
 
@@ -68,6 +76,8 @@ def validate_cidr(value: object, label: str) -> str:
 def validate_address(value: object, label: str) -> str:
     if not isinstance(value, str) or not value:
         raise ValueError(f"{label} is required")
+    if "/" not in value:
+        raise ValueError(f"invalid {label}: require CIDR prefix (e.g. 10.0.0.1/24)")
     try:
         ipaddress.ip_interface(value)
     except ValueError as exc:
@@ -196,7 +206,9 @@ def _apply_syncconf(interface: str, conf_path: Path) -> None:
 
 def _verify(interface: str) -> bool:
     result = wireguard._run(["wg", "show", interface])
-    return result is not None and result.returncode == 0
+    if result is None or result.returncode != 0:
+        return False
+    return bool((result.stdout or "").strip())  # non-empty read-back, not just exit code
 
 
 def _run_ip(args: list[str]) -> None:
@@ -356,14 +368,14 @@ def _read_private_key(conf: Path) -> str:
     return (section.get("PrivateKey") if section else None) or ""
 
 
-def _read_listen_port(conf: Path) -> int:
+def _read_listen_port(conf: Path) -> int | None:
     from .wireguard_config import parse_wg
     section = parse_wg(conf.read_text(encoding="utf-8")).find_interface()
     raw = section.get("ListenPort") if section else None
     try:
-        return int(raw) if raw else 0
+        return int(raw) if raw else None
     except ValueError:
-        return 0
+        return None
 
 
 def _interface_delete_inner(settings: object, params: dict) -> dict:
