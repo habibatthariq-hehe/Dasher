@@ -42,6 +42,10 @@ import type {
   WireRouterTunnel,
   WireRouterConfigRevision,
   WireRouterStatus,
+  WireRouterInterfaceCreate,
+  WireRouterInterfaceUpdate,
+  WireRouterPeerCreate,
+  WireRouterPeerUpdate,
 } from '../types';
 
 const API_BASE = '/api/v1';
@@ -256,6 +260,34 @@ export const api = {
     request<WireRouterFailover>('/wirerouter/failover'),
   wirerouterConfigHistory: () =>
     request<{ revisions: WireRouterConfigRevision[] }>('/wirerouter/config/history'),
+  // WireRouter CRUD (Administrator + Operator; no private/preshared key outputs)
+  createWireRouterInterface: (data: WireRouterInterfaceCreate) =>
+    request<WireRouterInterface>('/wirerouter/interfaces', { method: 'POST', body: JSON.stringify(data) }),
+  updateWireRouterInterface: (interfaceId: string, data: WireRouterInterfaceUpdate) =>
+    request<WireRouterInterface>(`/wirerouter/interfaces/${encodeURIComponent(interfaceId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+  deleteWireRouterInterface: (interfaceId: string) =>
+    request<{ interface_id: string; deleted: boolean }>(`/wirerouter/interfaces/${encodeURIComponent(interfaceId)}`, {
+      method: 'DELETE',
+    }),
+  createWireRouterPeer: (interfaceId: string, data: WireRouterPeerCreate) =>
+    request<WireRouterPeer>(`/wirerouter/interfaces/${encodeURIComponent(interfaceId)}/peers`, {
+      method: 'POST',
+      body: JSON.stringify({ ...data, interface_id: interfaceId }),
+    }),
+  updateWireRouterPeer: (interfaceId: string, peerId: string, data: WireRouterPeerUpdate) =>
+    request<WireRouterPeer>(`/wirerouter/peers/${encodeURIComponent(peerId)}?interface_id=${encodeURIComponent(interfaceId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+  deleteWireRouterPeer: (interfaceId: string, peerId: string) =>
+    request<{ peer_id: string; deleted: boolean }>(
+      `/wirerouter/peers/${encodeURIComponent(peerId)}?interface_id=${encodeURIComponent(interfaceId)}`,
+      { method: 'DELETE' },
+    ),
+
   wirerouterAudit: (limit = 50, offset = 0, action = '') =>
     request<{ total: number; limit: number; offset: number; logs: AuditLogRecord[] }>(
       `/wirerouter/audit?limit=${limit}&offset=${offset}${action ? `&action=${encodeURIComponent(action)}` : ''}`,
