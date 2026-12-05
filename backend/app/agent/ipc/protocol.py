@@ -3,6 +3,13 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
+
+class AgentError(Exception):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
 ALLOWED_OPERATIONS = frozenset({
     "system.ping",
     "system.status",

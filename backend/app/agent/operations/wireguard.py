@@ -15,13 +15,14 @@ SIZE_UNITS = {"B": 1, "KIB": 1024, "MIB": 1024 ** 2, "GIB": 1024 ** 3, "TIB": 10
 AGE_UNITS = {"day": 86400, "hour": 3600, "minute": 60, "second": 1}
 
 
-def _run(argv: list[str], timeout: float = 3) -> subprocess.CompletedProcess[str] | None:
+def _run(argv: list[str], timeout: float = 3, input: str | None = None) -> subprocess.CompletedProcess[str] | None:
     executable = shutil.which(argv[0])
     if executable is None:
         return None
     try:
         return subprocess.run(
             [executable, *argv[1:]],
+            input=input,
             capture_output=True,
             text=True,
             timeout=timeout,
