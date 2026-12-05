@@ -61,11 +61,14 @@ class ValidationTest(unittest.TestCase):
             validate_allowed_ips(["bad"])
 
     def test_port_and_keepalive(self):
-        validate_port(1); validate_port(65535); validate_port(51820)
+        validate_port(1)
+        validate_port(65535)
+        validate_port(51820)
         for bad in (0, 65536, -1, 1.5, "x", None):
             with self.assertRaises(ValueError, msg=str(bad)):
                 validate_port(bad)
-        validate_keepalive(0); validate_keepalive(65535)
+        validate_keepalive(0)
+        validate_keepalive(65535)
         for bad in (-1, 65536, 1.5, "x"):
             with self.assertRaises(ValueError, msg=str(bad)):
                 validate_keepalive(bad)
@@ -99,7 +102,8 @@ class KeygenTest(unittest.TestCase):
         self.assertEqual(private, real_priv)
         self.assertEqual(public, KEY_B)
         self.assertNotEqual(private, public)
-        validate_key(private, "private"); validate_key(public, "public")
+        validate_key(private, "private")
+        validate_key(public, "public")
 
     def test_genkey_errors_when_wg_missing(self):
         with patch.object(wireguard, "_run", return_value=None):
@@ -130,14 +134,16 @@ class ApplyTest(unittest.TestCase):
 
     def test_apply_syncconf_raises_on_wg_failure(self):
         with tempfile.TemporaryDirectory() as d:
-            conf = Path(d) / "wg0.conf"; conf.write_text("[Interface]\n", encoding="utf-8")
+            conf = Path(d) / "wg0.conf"
+            conf.write_text("[Interface]\n", encoding="utf-8")
             with patch.object(wireguard, "_run", return_value=_completed(returncode=1, stderr="boom")):
                 with self.assertRaises(Exception):
                     _apply_syncconf("wg0", conf)
 
     def test_apply_syncconf_raises_when_tooling_missing(self):
         with tempfile.TemporaryDirectory() as d:
-            conf = Path(d) / "wg0.conf"; conf.write_text("[Interface]\n", encoding="utf-8")
+            conf = Path(d) / "wg0.conf"
+            conf.write_text("[Interface]\n", encoding="utf-8")
             with patch.object(wireguard, "_run", return_value=None):
                 with self.assertRaises(Exception):
                     _apply_syncconf("wg0", conf)
@@ -163,12 +169,12 @@ if __name__ == "__main__":
 # ------------------------------------------------------------ Task 3: interface CRUD
 from types import SimpleNamespace  # noqa: E402
 
+from backend.app.agent.ipc.protocol import AgentError  # noqa: E402
 from backend.app.agent.operations.wirerouter_crud import (  # noqa: E402
     interface_create,
     interface_delete,
     interface_update,
 )
-from backend.app.agent.ipc.protocol import AgentError  # noqa: E402
 
 
 def _settings(d):
@@ -361,7 +367,8 @@ class PeerCrudTest(unittest.TestCase):
 
     def test_peer_create_rollback_on_apply_failure(self):
         with tempfile.TemporaryDirectory() as d:
-            conf = self._mk(d); original = conf.read_text(encoding="utf-8")
+            conf = self._mk(d)
+            original = conf.read_text(encoding="utf-8")
             with patch.object(wireguard, "_run", side_effect=_wg_mock_factory(fail_syncconf=True)):
                 with self.assertRaises(AgentError):
                     peer_create(_settings(d), {"interface_id": "wg0", "public_key": KEY_B, "allowed_ips": []})
@@ -424,9 +431,11 @@ class PeerCrudTest(unittest.TestCase):
 
 
 # ------------------------------------------------------------ Task 5: allowlist + dispatch
-from backend.app.agent.ipc.protocol import AgentRequest  # noqa: E402
+from backend.app.agent.ipc.protocol import (
+    ALLOWED_OPERATIONS,  # noqa: E402
+    AgentRequest,  # noqa: E402
+)
 from backend.app.agent.operations.handlers import dispatch  # noqa: E402
-from backend.app.agent.ipc.protocol import ALLOWED_OPERATIONS  # noqa: E402
 
 
 class DispatchTest(unittest.TestCase):
@@ -449,7 +458,8 @@ class DispatchTest(unittest.TestCase):
              patch.object(crud, "peer_create", return_value={"ok": 2}) as p:
             self.assertEqual(dispatch(object(), self._req("wirerouter.interface.create", {"name": "wg0"})), {"ok": 1})
             self.assertEqual(dispatch(object(), self._req("wirerouter.peer.create", {"interface_id": "wg0"})), {"ok": 2})
-            m.assert_called_once(); p.assert_called_once()
+            m.assert_called_once()
+            p.assert_called_once()
 
     def test_snapshot_still_works(self):
         with patch.object(wireguard, "snapshot", return_value={"available": True}) as s:
@@ -466,11 +476,14 @@ from unittest.mock import patch as _patch  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 import backend.app.core.config as core_config  # noqa: E402
-from backend.app.core.database import init_database, reset_engine  # noqa: E402
+from backend.app.core.database import (  # noqa: E402
+    SessionLocal,  # noqa: E402
+    init_database,
+    reset_engine,
+)
 from backend.app.main import app  # noqa: E402
-from backend.app.services.agent_client import AgentError as AgentApiError  # noqa: E402
 from backend.app.models import AuditLog  # noqa: E402
-from backend.app.core.database import SessionLocal  # noqa: E402
+from backend.app.services.agent_client import AgentError as AgentApiError  # noqa: E402
 
 WR_DB = Path(_tempfile.gettempdir()) / "dasher-wirerouter-crud-test.db"
 KEY_B = "B" * 43 + "="
@@ -489,7 +502,8 @@ class WireRouterApiCrudTest(unittest.TestCase):
         WR_DB.unlink(missing_ok=True)
         os.environ["DASHER_DB_PATH"] = str(WR_DB)
         core_config.settings = _replace(core_config.settings, db_path=str(WR_DB))
-        reset_engine(); init_database()
+        reset_engine()
+        init_database()
         cls.client = TestClient(app)
         r = cls.client.post("/api/v1/auth/bootstrap", json={"username": "admin", "password": "AdminPass1234"})
         assert r.status_code == 200, r.text
