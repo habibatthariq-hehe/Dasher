@@ -3,7 +3,7 @@ import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 
 from .api.v1.router import router as v1_router
@@ -20,7 +20,14 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Dasher Manager", lifespan=lifespan)
+_enable_docs = os.getenv("DASHER_ENABLE_DOCS", "true").lower() == "true"
+app = FastAPI(
+    title="Dasher Manager",
+    lifespan=lifespan,
+    docs_url="/docs" if _enable_docs else None,
+    redoc_url="/redoc" if _enable_docs else None,
+    openapi_url="/openapi.json" if _enable_docs else None,
+)
 app.include_router(v1_router, prefix=settings.api_prefix)
 
 
@@ -47,7 +54,13 @@ async def health():
 
 
 @app.get("/metrics")
-async def metrics():
+async def metrics(request: Request):
+    if os.getenv("DASHER_ENABLE_METRICS", "true").lower() != "true":
+        return JSONResponse(status_code=404, content={"detail": "Not found"})
+    # optional token gate for LAN/VPN; no fabricated auth
+    expected = os.getenv("DASHER_METRICS_TOKEN")
+    if expected and request.headers.get("authorization", "").removeprefix("Bearer ").strip() != expected:
+        return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
     cpu = await monitoring.get_cpu()
     memory = monitoring.get_memory()
     disk = monitoring.get_disk()

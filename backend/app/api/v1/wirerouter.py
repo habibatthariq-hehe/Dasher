@@ -1,3 +1,4 @@
+import asyncio
 import socket
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -21,7 +22,7 @@ AUDIT_PREFIX = "wirerouter."
 
 async def _snapshot(user: User = Depends(get_current_user)) -> dict:
     try:
-        return call_agent("wirerouter.snapshot", timeout=15)
+        return await asyncio.to_thread(call_agent, "wirerouter.snapshot", timeout=15)
     except AgentError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
@@ -157,7 +158,7 @@ def _core() -> str:
     return socket.gethostname()
 
 
-def _agent_mutation(
+async def _agent_mutation(
     operation: str,
     parameters: dict,
     user: User,
@@ -167,7 +168,7 @@ def _agent_mutation(
     resource: str,
 ) -> dict:
     try:
-        result = call_agent(operation, parameters, timeout=15)
+        result = await asyncio.to_thread(call_agent, operation, parameters, timeout=15)
     except AgentError as exc:
         record_audit(db, action, resource, f"error:{exc.code}", request, user.id)
         code = exc.code
@@ -191,7 +192,7 @@ async def create_interface(
     user: User = Depends(_ADMIN_OP),
 ):
     resource = f"{_core()}:interface:{data.name}"
-    result = _agent_mutation(
+    result = await _agent_mutation(
         "wirerouter.interface.create", data.model_dump(exclude_none=True), user, request, db,
         "wirerouter.interface.create", resource,
     )
@@ -209,7 +210,7 @@ async def update_interface(
 ):
     resource = f"{_core()}:interface:{interface_id}"
     params = {"interface_id": interface_id, **data.model_dump(exclude_unset=True)}
-    return _agent_mutation("wirerouter.interface.update", params, user, request, db, "wirerouter.interface.update", resource)
+    return await _agent_mutation("wirerouter.interface.update", params, user, request, db, "wirerouter.interface.update", resource)
 
 
 @router.delete("/interfaces/{interface_id}")
@@ -220,7 +221,7 @@ async def delete_interface(
     user: User = Depends(_ADMIN_OP),
 ):
     resource = f"{_core()}:interface:{interface_id}"
-    return _agent_mutation(
+    return await _agent_mutation(
         "wirerouter.interface.delete", {"interface_id": interface_id}, user, request, db,
         "wirerouter.interface.delete", resource,
     )
@@ -255,7 +256,7 @@ async def _create_peer(interface_id: str, data: WireRouterPeerCreate, request: R
     params = data.model_dump(exclude_none=True)
     params["interface_id"] = interface_id
     resource = f"{_core()}:peer:{data.public_key}"
-    return _agent_mutation("wirerouter.peer.create", params, user, request, db, "wirerouter.peer.create", resource)
+    return await _agent_mutation("wirerouter.peer.create", params, user, request, db, "wirerouter.peer.create", resource)
 
 
 @router.patch("/peers/{peer_id}")
@@ -270,7 +271,7 @@ async def update_peer(
 ):
     resource = f"{_core()}:peer:{peer_id}"
     params = {"interface_id": interface_id, "peer_id": peer_id, **data.model_dump(exclude_unset=True)}
-    return _agent_mutation("wirerouter.peer.update", params, user, request, db, "wirerouter.peer.update", resource)
+    return await _agent_mutation("wirerouter.peer.update", params, user, request, db, "wirerouter.peer.update", resource)
 
 
 @router.delete("/peers/{peer_id}")
@@ -283,4 +284,4 @@ async def delete_peer(
 ):
     resource = f"{_core()}:peer:{peer_id}"
     params = {"interface_id": interface_id, "peer_id": peer_id}
-    return _agent_mutation("wirerouter.peer.delete", params, user, request, db, "wirerouter.peer.delete", resource)
+    return await _agent_mutation("wirerouter.peer.delete", params, user, request, db, "wirerouter.peer.delete", resource)

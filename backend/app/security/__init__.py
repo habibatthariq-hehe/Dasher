@@ -30,7 +30,7 @@ PBKDF2_ITERATIONS = 600_000
 
 
 def utcnow():
-    return datetime.utcnow()
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def normalize_username(username: str) -> str:

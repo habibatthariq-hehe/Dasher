@@ -223,7 +223,7 @@ def get_routes():
             "flags": fields[3],
             "metric": _safe_int(fields[6]),
             "netmask": _hex_to_ip(fields[7]),
-            "is_default": fields[7] == "00000000",
+            "is_default": fields[1] == "00000000",
         })
     return routes
 

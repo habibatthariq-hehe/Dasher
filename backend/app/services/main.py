@@ -1,11 +1,13 @@
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.security import HTTPAuthorizationCredentials
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session as ORMSession
 
 from ..core.database import get_db
 from ..models import User
 from ..schemas import UserLogin, UserOut
-from ..security import bearer, get_current_user, issue_session, revoke_session, verify_password
+from ..security import get_current_user, issue_session, revoke_session, verify_password
+
+bearer = HTTPBearer()
 
 router = APIRouter(prefix="/services")
 
