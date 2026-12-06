@@ -274,3 +274,10 @@ See `docs/RUNNING_ON_DEBIAN.md` for the complete walkthrough.
 - `packaging/config/config.yaml` `backend.host: 0.0.0.0`. 
 - **Not in scope:** firewall, VPN setup, TLS proxy, `require_https`/`cookie_secure`, `bootstrap`, agent networking. `RestrictAddressFamilies`. `127.0.0.1` still works. 
 - TDD `test_packaging::BindAddressTest`. `make test` 212 OK, `ruff`, `make test-frontend` 28, `make build`, `make deb-verify`. 
+
+
+## Post-MVP - Next recommended step: read-RBAC + full asyncio.to_thread
+
+- **#1 read-RBAC finalized.** `wirerouter._snapshot` + `config_history` require `_ADMIN_OP` (`require_roles("Administrator","Operator")`); `_snapshot` no longer `get_current_user`. `/wirerouter/audit` Admin. Unauthenticated 401. Viewer 403 reads. `test_wirerouter`. 
+- **#1 sync-agent complete for app routes.** `router._agent_call` `async` + `await asyncio.to_thread(call_agent,...)`; all 22 `_agent_call` awaited; `wirerouter` `_snapshot` + `_agent_mutation` `asyncio.to_thread`. (Direct `call_agent` in `services`, `operations`, `wirerouter` history not DB; WireRouter `_agent_mutation` `asyncio.to_thread`.) 
+- **Debug + test after building.** `make test` **215 OK**, `pytest` 215, `ruff`, `make test-frontend` **28**, `make build`, `make deb-verify`. 
