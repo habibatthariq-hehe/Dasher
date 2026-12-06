@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
@@ -386,9 +387,9 @@ async def resolvers(user: User = Depends(get_current_user)):
     return {"resolvers": monitoring.get_resolvers()}
 
 
-def _agent_call(operation: str, parameters: dict, user: User, request: Request, db: ORMSession, action: str) -> dict:
+async def _agent_call(operation: str, parameters: dict, user: User, request: Request, db: ORMSession, action: str) -> dict:
     try:
-        result = call_agent(operation, parameters)
+        result = await asyncio.to_thread(call_agent, operation, parameters)
     except AgentError as exc:
         record_audit(db, action, operation, f"error:{exc.code}", request, user.id)
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
@@ -406,10 +407,10 @@ async def create_subnet(
     parameters = data.model_dump(exclude_none=True)
     if parameters["family"] not in (4, 6):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="family must be 4 or 6")
-    parameters["pool"] = parameters.get("pool") or _agent_call(
+    parameters["pool"] = parameters.get("pool") or await _agent_call(
         "dhcp.kea.calculate", {"subnet": data.subnet}, user, request, db, "dhcp.subnet.calculate"
     )["suggested_pool"]
-    result = _agent_call("dhcp.kea.subnet.create", parameters, user, request, db, "dhcp.subnet.create")
+    result = await _agent_call("dhcp.kea.subnet.create", parameters, user, request, db, "dhcp.subnet.create")
     return {"created": True, **result}
 
 
@@ -461,7 +462,7 @@ async def update_subnet(
         "prefix_delegation": data.prefix_delegation,
     }
     parameters = {key: value for key, value in parameters.items() if value is not None}
-    result = _agent_call("dhcp.kea.subnet.update", parameters, user, request, db, "dhcp.subnet.update")
+    result = await _agent_call("dhcp.kea.subnet.update", parameters, user, request, db, "dhcp.subnet.update")
     return {"updated": True, **result}
 
 
@@ -475,7 +476,7 @@ async def delete_subnet(
 ):
     if family not in (4, 6):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="family must be 4 or 6")
-    result = _agent_call(
+    result = await _agent_call(
         "dhcp.kea.subnet.delete", {"subnet": identifier, "family": family}, user, request, db, "dhcp.subnet.delete"
     )
     return {"deleted": True, **result}
@@ -538,7 +539,7 @@ async def create_reservation(
     db: ORMSession = Depends(get_db),
     user: User = Depends(require_roles("Administrator", "Operator")),
 ):
-    result = _agent_call(
+    result = await _agent_call(
         "dhcp.kea.reservation.add",
         {"subnet": data.subnet, "family": data.family, "reservation": data.model_dump()},
         user,
@@ -557,10 +558,10 @@ async def preview_subnet(
     user: User = Depends(require_roles("Administrator", "Operator")),
 ):
     parameters = data.model_dump(exclude_none=True)
-    parameters["pool"] = parameters.get("pool") or _agent_call(
+    parameters["pool"] = parameters.get("pool") or await _agent_call(
         "dhcp.kea.calculate", {"subnet": data.subnet}, user, request, db, "dhcp.preview.calculate"
     )["suggested_pool"]
-    return _agent_call("dhcp.kea.subnet.preview", parameters, user, request, db, "dhcp.preview")
+    return await _agent_call("dhcp.kea.subnet.preview", parameters, user, request, db, "dhcp.preview")
 
 
 @router.post("/dhcp/validate")
@@ -595,7 +596,7 @@ async def apply(
     if data.dry_run and not data.candidate_id:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="dry_run requires candidate_id")
     if data.candidate_id:
-        result = _agent_call(
+        result = await _agent_call(
             "config.apply.staged",
             {
                 "config": "kea6" if data.family == 6 else "kea",
@@ -610,10 +611,10 @@ async def apply(
         return {"applied": True, **result}
 
     parameters = data.model_dump(exclude_none=True)
-    parameters["pool"] = parameters.get("pool") or _agent_call(
+    parameters["pool"] = parameters.get("pool") or await _agent_call(
         "dhcp.kea.calculate", {"subnet": data.subnet}, user, request, db, "dhcp.apply.calculate"
     )["suggested_pool"]
-    result = _agent_call("dhcp.kea.subnet.create", parameters, user, request, db, "dhcp.apply")
+    result = await _agent_call("dhcp.kea.subnet.create", parameters, user, request, db, "dhcp.apply")
     return {"applied": True, **result}
 
 
@@ -649,10 +650,10 @@ async def isc_preview(
     user: User = Depends(require_roles("Administrator", "Operator")),
 ):
     parameters = data.model_dump(exclude_none=True)
-    parameters["pool"] = parameters.get("pool") or _agent_call(
+    parameters["pool"] = parameters.get("pool") or await _agent_call(
         "dhcp.isc.calculate", {"subnet": data.subnet, "family": data.family}, user, request, db, "dhcp.isc.calculate"
     )["suggested_pool"]
-    result = _agent_call("dhcp.isc.subnet.preview", parameters, user, request, db, "dhcp.isc.preview")
+    result = await _agent_call("dhcp.isc.subnet.preview", parameters, user, request, db, "dhcp.isc.preview")
     return {**result, "end_of_life": True, "warning": "ISC DHCP is end-of-life. Migrate to Kea DHCP."}
 
 
@@ -667,7 +668,7 @@ async def isc_apply(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="ISC DHCPv6 is read-only")
     if not data.candidate_id:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="candidate_id is required")
-    result = _agent_call(
+    result = await _agent_call(
         "config.apply.staged",
         {"config": "isc", "candidate_id": data.candidate_id, "dry_run": data.dry_run},
         user,
@@ -722,7 +723,7 @@ async def create_dns_zone(
     db: ORMSession = Depends(get_db),
     user: User = Depends(require_roles("Administrator", "Operator")),
 ):
-    result = _agent_call(
+    result = await _agent_call(
         "dns.bind9.zone.preview",
         {"zone": data.zone_name, "name": "@", "record_type": "NS", "value": f"ns1.{data.zone_name}.", "action": "add"},
         user,
@@ -760,7 +761,7 @@ async def delete_dns_zone(
     db: ORMSession = Depends(get_db),
     user: User = Depends(require_roles("Administrator")),
 ):
-    result = _agent_call(
+    result = await _agent_call(
         "dns.bind9.zone.delete",
         {"zone": identifier, "adoption_token": adoption_token},
         user,
@@ -790,7 +791,7 @@ async def create_record(
 ):
     parameters = record.model_dump()
     parameters.update({"zone": identifier, "action": "add"})
-    result = _agent_call("dns.bind9.zone.preview", parameters, user, request, db, "dns.record.create")
+    result = await _agent_call("dns.bind9.zone.preview", parameters, user, request, db, "dns.record.create")
     return {"created": True, **result}
 
 
@@ -805,7 +806,7 @@ async def update_record(
 ):
     parameters = record.model_dump()
     parameters.update({"zone": zone, "name": identifier, "action": "update"})
-    result = _agent_call("dns.bind9.zone.preview", parameters, user, request, db, "dns.record.update")
+    result = await _agent_call("dns.bind9.zone.preview", parameters, user, request, db, "dns.record.update")
     return {"updated": True, **result}
 
 
@@ -833,7 +834,7 @@ async def delete_record(
     db: ORMSession = Depends(get_db),
     user: User = Depends(require_roles("Administrator", "Operator")),
 ):
-    result = _agent_call(
+    result = await _agent_call(
         "dns.bind9.zone.preview",
         {
             "zone": zone,
@@ -847,7 +848,7 @@ async def delete_record(
         db,
         "dns.record.delete",
     )
-    applied = _agent_call(
+    applied = await _agent_call(
         "dns.bind9.zone.apply",
         {"zone": zone, "candidate_id": result["candidate_id"]},
         user,
@@ -873,7 +874,7 @@ async def validate_dns(
     db: ORMSession = Depends(get_db),
     user: User = Depends(require_roles("Administrator", "Operator")),
 ):
-    result = _agent_call("dns.bind9.checkconf", {}, user, request, db, "dns.validate")
+    result = await _agent_call("dns.bind9.checkconf", {}, user, request, db, "dns.validate")
     if not result.get("valid"):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=result.get("message"))
     return result
@@ -886,7 +887,7 @@ async def apply_dns(
     db: ORMSession = Depends(get_db),
     user: User = Depends(require_roles("Administrator")),
 ):
-    result = _agent_call(
+    result = await _agent_call(
         "dns.bind9.zone.apply",
         {"zone": data.zone, "candidate_id": data.candidate_id, "dry_run": data.dry_run},
         user,

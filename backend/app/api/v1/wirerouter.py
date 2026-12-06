@@ -12,7 +12,7 @@ from ...schemas import (
     WireRouterPeerCreate,
     WireRouterPeerUpdate,
 )
-from ...security import get_current_user, record_audit, require_roles
+from ...security import record_audit, require_roles
 from ...services.agent_client import AgentError, call_agent
 
 router = APIRouter(prefix="/wirerouter")
@@ -20,7 +20,10 @@ router = APIRouter(prefix="/wirerouter")
 AUDIT_PREFIX = "wirerouter."
 
 
-async def _snapshot(user: User = Depends(get_current_user)) -> dict:
+_ADMIN_OP = require_roles("Administrator", "Operator")
+
+
+async def _snapshot(user: User = Depends(_ADMIN_OP)) -> dict:
     try:
         return await asyncio.to_thread(call_agent, "wirerouter.snapshot", timeout=15)
     except AgentError as exc:
@@ -92,7 +95,7 @@ async def failover(snapshot: dict = Depends(_snapshot)):
 @router.get("/config/history")
 async def config_history(
     db: ORMSession = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(_ADMIN_OP),
 ):
     logs = (
         db.query(AuditLog)

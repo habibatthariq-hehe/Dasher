@@ -238,5 +238,6 @@ class WireRouterApiTest(unittest.TestCase):
         )
         self.assertEqual(login.status_code, 200, login.text)
         self.assertEqual(viewer.get("/api/v1/wirerouter/audit").status_code, 403)
+        # read-RBAC: WireRouter reads require Administrator + Operator
         with patch.object(wirerouter, "call_agent", return_value={"dashboard": {"total_cores": 0, "alerts": []}}):
-            self.assertEqual(viewer.get("/api/v1/wirerouter/dashboard").status_code, 200)
+            self.assertEqual(viewer.get("/api/v1/wirerouter/dashboard").status_code, 403)
