@@ -93,11 +93,11 @@ A typical safe change flow is: `POST /api/v1/dhcp/preview` → review the diff/c
 ## Quality checks
 
 ```bash
-make test              # all 123 tests (unit + integration + security + packaging)
+make test              # all 216 tests (unit + integration + security + packaging)
 make test-unit
 make test-integration
 make test-security
-make test-frontend     # Vitest: CSRF header and safe rendering
+make test-frontend     # Vitest: CSRF header and safe rendering (28)
 make lint              # ruff
 make build             # frontend type-check + production build
 make deb               # build the Debian package (dist-deb/)
@@ -118,4 +118,4 @@ Tests run in temporary directories with an isolated agent; they never modify hos
 - [Remaining work plan](docs/REMAINING_WORK_PLAN.md)
 - [Progress log](docs/progress.md)
 
-Milestones M1–M12 are implemented and verified. The WireRouter module (WireGuard core routers, interfaces, tunnels, peers, routing, topology, full tunnel, private DNS, multi-core failover, configuration history) has been added to the frontend; **read-only** WireRouter snapshot + **basic WireGuard-native CRUD** (`GET` + `POST`/`PATCH`/`PUT`/`DELETE /api/v1/wirerouter/*`, `wirerouter.snapshot`, no private keys). **Basic WireGuard-native CRUD (interfaces + peers) implemented** (Admin+Operator; safe apply + backup + rollback; no private/preshared keys; `wirerouter.*` history; `docs/superpowers/specs/2026-12-05-wirerouter-crud-design.md`, `docs/superpowers/plans/2026-12-05-wirerouter-crud.md`). No full-tunnel/private-DNS/failover/route/core CRUD. Build the package with `make deb` (see [packaging/README.md](packaging/README.md)).
+Milestones M1–M12 are implemented and verified. The WireRouter module (WireGuard core routers, interfaces, tunnels, peers, routing, topology, full tunnel, private DNS, multi-core failover, configuration history) has been added to the frontend; read-only WireRouter snapshot + **basic WireGuard-native CRUD** (`GET` + `POST`/`PATCH`/`PUT`/`DELETE /api/v1/wirerouter/*`, `wirerouter.snapshot`, no private keys). **Basic WireGuard-native CRUD (interfaces + peers) implemented** (Admin+Operator; safe apply + backup + rollback; no private/preshared keys; `wirerouter.*` history; `docs/superpowers/specs/2026-12-05-wirerouter-crud-design.md`, `docs/superpowers/plans/2026-12-05-wirerouter-crud.md`). No full-tunnel/private-DNS/failover/route/core CRUD. Build the package with `make deb` (see [packaging/README.md](packaging/README.md)).

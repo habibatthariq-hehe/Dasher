@@ -198,7 +198,7 @@ Every milestone (M1–M12) was inspected, debugged, fixed and verified in the or
 ## Post-MVP — WireRouter backend read-only slice + basic CRUD planning
 
 - **Read-only WireRouter backend (`9243ee6`):** `backend/app/agent/operations/wireguard.py` `snapshot()` reads live `wg show all` + `ip -j addr show` + `ip -j route show` + `/proc` + `/etc/resolv.conf`; **no private key material leaves the agent** (`private_key_status` only); allowlisted `wirerouter.snapshot`. `backend/app/api/v1/wirerouter.py` adds 13 read-only `GET /api/v1/wirerouter/*`. 7 `tests/unit/test_wirerouter.py`. `AUDIT_PREFIX="wirerouter."` reserved; history empty until CRUD writes `wirerouter.*`.
-- **Current-state correction:** read-only WireRouter backend IS implemented; earlier docs claiming `/wirerouter/*` "not yet implemented"/"stubs throw `ApiError`" are stale. No mutations exist yet. `docs/plan.md`, `README`, `REMAINING_WORK_PLAN`, this file corrected accordingly. Verified `make test` 136 OK; `ruff` clean. Known factual notes (not severity ratings): read endpoints require only `get_current_user` (Viewer can read; only `/audit` requires Administrator; docs say Admin+Operator); topology peer-node `state` uses `connected`/`disconnected` not in frontend union; `route.state` never `backup`; `apply_result` never `pending`; `dns_health` never `healthy`; `failover` always `unknown`; `wirerouter.*` audit now written for CRUD (read-only GETs still not audited); separate broken dead `backend/app/services/main.py` (`bearer` ImportError); `monitoring.get_routes` `is_default` uses netmask field; `datetime.utcnow()` deprecation; sync agent calls in async handlers; `/run/Dasher-manager` vs packaged `/run/dasher-manager`.
+- **Current-state correction:** read-only WireRouter backend IS implemented; earlier docs claiming `/wirerouter/*` "not yet implemented"/"stubs throw `ApiError`" are stale. **Basic CRUD implemented** (see later sections). `docs/plan.md`, `README`, `REMAINING_WORK_PLAN`, this file corrected accordingly. Verified `make test` 216 OK; `ruff` clean. Historical note (not current): read endpoints require Administrator+Operator (`_ADMIN_OP`); `/audit` Administrator; unauthenticated 401; Viewer 403; topology peer-node `state` uses `connected`/`disconnected` not in frontend union; `route.state` never `backup`; `apply_result` never `pending`; `dns_health` never `healthy`; `failover` always `unknown`; `wirerouter.*` audit now written for CRUD (read-only GETs still not audited); `services/main.py` `bearer` **fixed**; `monitoring.is_default` **fixed**; `datetime.utcnow` **fixed**; `asyncio.to_thread` **added**; `/run/Dasher-manager` vs packaged `/run/dasher-manager`.
 - **Basic CRUD planned (Approach A; not implemented):** user asked for real CRUD; confirmed no CRUD exists. **Option A chosen.** Basic slice **interfaces + peers**, **WireGuard-native**, real persisted + applied safely. **Spec:** `docs/superpowers/specs/2026-12-05-wirerouter-crud-design.md`. **Plan:** `docs/superpowers/plans/2026-12-05-wirerouter-crud.md` (11 TDD tasks; Review Focus 10; Global Constraints). **Builder-check** subagent run; **mutation error contract resolved (authoritative):** 422 invalid (`invalid_parameters`+Pydantic); 404 unknown (`not_found`); 409 duplicate name/`public_key` (`conflict`); 502 other `AgentError`; `_agent_mutation`; `record_audit error:<code>`. **Design:** allowlisted `wirerouter.interface.create|update|delete` + `wirerouter.peer.create|update|delete`; `wireguard_config.py` + `wirerouter_crud.py`; `/etc/wireguard/<iface>.conf` source of truth; validate→backup→atomic→`wg-quick strip`+`wg syncconf`/`ip link`→verify→**rollback**; `wg genkey`/`wg pubkey`; **no private/preshared key output**; `wirerouter.*` history; **Administrator+Operator**; CSRF; packaging `ReadWritePaths`+=`/etc/wireguard`; frontend `WireRouterInterfaces` + `WireRouterTunnels` CRUD. **Implemented** (branch `wirerouter-crud`, Native `executing-plans` + `test-driven-development`; tasks 1-11; `make test` 203 OK, `ruff` clean, `make test-frontend` 28, `make build`, `make deb-verify`; RED→GREEN per task; no secrets; **merged `master` `4e02809`, pushed `origin/wirerouter-crud`**). Non-goals retained (no full-tunnel/private-DNS/failover/route/core CRUD). **Antislop** noted. Execution method (Subagent-driven vs Native; `executing-plans`/`subagent-driven-development` + `test-driven-development`) pending user choice.
 
 ## Post-MVP — WireRouter CRUD: final review fix + deferred minors + run + merge
@@ -229,7 +229,7 @@ Every milestone (M1–M12) was inspected, debugged, fixed and verified in the or
 ## Verification baseline (final)
 
 ```bash
-make test         # 203 tests pass (unit + integration + security + packaging)
+make test         # 216 tests pass (unit + integration + security + packaging)
 make test-unit    # passes even without frontend/dist
 make test-frontend # 11 Vitest tests (CSRF headers, safe rendering)
 make lint         # ruff clean
@@ -257,7 +257,7 @@ See `docs/RUNNING_ON_DEBIAN.md` for the complete walkthrough.
 ## Known notes / remaining work
 
 - All milestones M1–M12 and the post-MVP P1/P2 items are implemented; changes committed as `cea0607` and `6a1ad25`.
-- WireRouter frontend module is complete; read-only backend `/wirerouter/*` implemented (`9243ee6`). Read-only `GET /wirerouter/*` requires only authentication (Viewer can read); **basic CRUD mutations require Administrator/Operator + CSRF**; safe apply + rollback; no secrets; `wirerouter.*` history. No full-tunnel/private-DNS/failover/route/core CRUD.
+- WireRouter frontend module is complete; read-only backend `/wirerouter/*` implemented (`9243ee6`). `GET /wirerouter/*` + `config/history` require Administrator+Operator; **CRUD mutations require Administrator/Operator + CSRF**; `/audit` Administrator; safe apply + rollback; no secrets; `wirerouter.*` history. No full-tunnel/private-DNS/failover/route/core CRUD.
 - Debian 12 and 13 are both verified with the current package: install, services, health, API smoke tests, remove, default purge and explicit data purge all pass on each. The package provisions Python dependencies in a bundled venv and serves the compiled UI at port 8000.
 - Non-blocking: Vite warns about a ~651 KB JS chunk (Recharts); `datetime.utcnow()` deprecation warnings; Kea config rewrites drop comments (values are preserved), making the first structured diff large.
 - The VM sudo password was passed on the command line for Ansible; rotate it if the VM is anyone else's.
@@ -281,3 +281,34 @@ See `docs/RUNNING_ON_DEBIAN.md` for the complete walkthrough.
 - **#1 read-RBAC finalized.** `wirerouter._snapshot` + `config_history` require `_ADMIN_OP` (`require_roles("Administrator","Operator")`); `_snapshot` no longer `get_current_user`. `/wirerouter/audit` Admin. Unauthenticated 401. Viewer 403 reads. `test_wirerouter`. 
 - **#1 sync-agent complete for app routes.** `router._agent_call` `async` + `await asyncio.to_thread(call_agent,...)`; all 22 `_agent_call` awaited; `wirerouter` `_snapshot` + `_agent_mutation` `asyncio.to_thread`. (Direct `call_agent` in `services`, `operations`, `wirerouter` history not DB; WireRouter `_agent_mutation` `asyncio.to_thread`.) 
 - **Debug + test after building.** `make test` **215 OK**, `pytest` 215, `ruff`, `make test-frontend` **28**, `make build`, `make deb-verify`. 
+
+
+## Post-MVP - Hardening pass + real Debian 13 systemd `.deb` WireGuard e2e + docs
+
+**Verified `make test` 216 OK**, `ruff`, `make test-frontend` 28, `make build`, `make deb-verify`, `systemd-analyze`, **real e2e on Debian 13 VM**. 
+
+### #1 known bugs
+- `backend/app/services/main.py` `HTTPBearer`+`bearer`, imports. `monitoring.get_routes` `is_default` `fields[1]`. `TokenOut.token_type=cookie`. `datetime.utcnow`->`datetime.now(timezone.utc).replace(tzinfo=None)`. **asyncio.to_thread.** `ResourceWarning`. 
+
+### read-RBAC
+- `wirerouter._snapshot`+`config_history` `_ADMIN_OP` Admin+Operator; `/audit` Admin; 401/403. (Earlier stale "Viewer can read" corrected.) 
+
+### sync-agent
+- `router._agent_call` `async` + `await asyncio.to_thread(call_agent,...)`; 22 awaited; `wirerouter`. `_agent_call`. 
+
+### #3 secure partial
+- `DASHER_ENABLE_DOCS`, `DASHER_ENABLE_METRICS`, `DASHER_METRICS_TOKEN`. `DASHER_REQUIRE_HTTPS`+`DASHER_COOKIE_SECURE`. `0.0.0.0`. no default creds. `SO_PEERCRED`. CSRF. 
+
+### network bind (not dpkg-reconfigure)
+- `DASHER_BIND_HOST` default `0.0.0.0`, `DASHER_BIND_PORT` `8000`; `dasher-backend.service`; `make run-backend`; `main.py`; Vite `host`; `config.yaml`. **`dpkg-reconfigure` canceled**; canceled spec/plan. 
+
+### real Debian 13 VM e2e (`192.168.122.52`, Ansible, `/home/yusuf/ansible/`, `ANSIBLE_BECOME_PASS`)
+- `systemd-analyze`, `dpkg-deb`, `dpkg -i`, `apt`, `dasher-*`, `/etc/wireguard`, `wg`,`wg-quick`, `cap_net_admin`, `wg syncconf`, `ip link`, `/health`, `auth`, `bootstrap`, `login`, CSRF, WireRouter CRUD `wg0`, `wg show`, conf `0600`, delete. 
+- **CRITICAL systemd bug found + fixed:** no shell `${VAR:-default}` in `ExecStart`; `--host ${DASHER_BIND_HOST} --port ${DASHER_BIND_PORT}` + `Environment`. `test_packaging::SystemdExecStartTest`. `make test` 216. 
+- **Not claimed:** `make deb` on VM npm retry; upgrade/purge; backup; HTTPS; firewall/VPN; Kea/BIND9 configured; `DASHER_TRUSTED_PROXY`. 
+
+### secrets
+- no private/preshared output; `ANSIBLE_BECOME_PASS` transient not stored; **rotate**; `DASHER_METRICS_TOKEN`. 
+
+### Remaining
+- see `docs/REMAINING_WORK_PLAN.md`. 

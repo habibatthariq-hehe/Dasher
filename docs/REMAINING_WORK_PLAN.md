@@ -83,7 +83,7 @@ These are enhancements beyond the current MVP commitment, ordered by suggested p
 ### P3 — Platform extensions (from the spec's future list)
 - nftables firewall manager, NAT/port forwarding, VLAN management.
 - Multi-server agent architecture, network topology visualization, notification system, plugin SDK.
-- WireRouter backend API — read-only slice **implemented** (`9243ee6`: `wirerouter.snapshot` + 13 `GET /wirerouter/*`; frontend no longer stubs). **Basic WireGuard-native CRUD** (Approach A: interfaces + peers, real persisted + applied safely, Admin+Operator, no secrets, `wirerouter.*` history, safe rollback, 422/404/409/502) **implemented** (merged `master`, `4e02809`): `docs/superpowers/specs/2026-12-05-wirerouter-crud-design.md`, `docs/superpowers/plans/2026-12-05-wirerouter-crud.md`. Full tunnel / private DNS / multi-core failover / route & core CRUD remain future.
+- WireRouter backend API — read-only slice **implemented** (`9243ee6`: `wirerouter.snapshot` + 13 `GET /wirerouter/*`; frontend no longer stubs). **Basic WireGuard-native CRUD** (Approach A: interfaces + peers, real persisted + applied safely, Admin+Operator read+write, no secrets, `wirerouter.*` history, safe rollback, 422/404/409/502) **implemented** (merged `master`, `4e02809`): `docs/superpowers/specs/2026-12-05-wirerouter-crud-design.md`, `docs/superpowers/plans/2026-12-05-wirerouter-crud.md`. Full tunnel / private DNS / multi-core failover / route & core CRUD remain future.
 - Each extension must preserve the agent boundary and adapter model established in v1.0.
 
 ## 5. Suggested execution order
@@ -106,3 +106,27 @@ Rationale: ship a distributable package first, then close the gap between the ma
 - `make test`, `make lint`, `make build`, `make deb` all pass.
 - Documentation (README / design docs) updated alongside the change.
 - No unmanaged service configuration overwritten.
+
+
+## Current hardening status (post-MVP; `make test` 216, `ruff`, `make test-frontend` 28, `make build`, `make deb-verify`, real Debian 13 VM e2e)
+
+### Implemented since last update
+- `services/main.py` `bearer`. `monitoring.is_default`. `token_type=cookie`. `utcnow`. `ResourceWarning`. 
+- **read-RBAC** WireRouter Admin+Operator. 
+- **`asyncio.to_thread`** `_agent_call` + `wirerouter`. 
+- **#3 partial**: `DASHER_ENABLE_DOCS`, `DASHER_ENABLE_METRICS`, `DASHER_METRICS_TOKEN`. 
+- **bind** `DASHER_BIND_HOST=0.0.0.0`, `DASHER_BIND_PORT`. `dpkg-reconfigure` canceled. 
+- **systemd `ExecStart` fix** no `${:-}`; `Environment`. 
+- **real Debian 13 `.deb` + systemd + WireGuard e2e** on `192.168.122.52`. 
+- `docs/progress.md`. 
+
+### Remaining
+1. `.deb` `make deb` on VM + upgrade/remove/purge `DASHER_PURGE_DATA` + backup. 
+2. HTTPS `DASHER_REQUIRE_HTTPS`+`DASHER_COOKIE_SECURE` + reverse proxy + `DASHER_TRUSTED_PROXY`. 
+3. firewall + VPN. 
+4. Kea/BIND9 + `systemd`. 
+5. WireRouter #4. 
+6. sync remainder. 
+7. SQLite FKs + ops. 
+8. frontend click-through. 
+9. secrets rotate. 
