@@ -15,7 +15,7 @@ Environment=DASHER_AGENT_SOCKET=/run/dasher-manager/agent.sock
 Environment=DASHER_FRONTEND_DIR=/usr/lib/dasher-manager/frontend
 Environment=DASHER_BIND_HOST=0.0.0.0
 Environment=DASHER_BIND_PORT=8000
-ExecStart=/usr/lib/dasher-manager/venv/bin/python -m uvicorn backend.app.main:app --host ${DASHER_BIND_HOST:-0.0.0.0} --port ${DASHER_BIND_PORT:-8000}
+ExecStart=/usr/lib/dasher-manager/venv/bin/python -m uvicorn backend.app.main:app --host ${DASHER_BIND_HOST} --port ${DASHER_BIND_PORT}
 Restart=on-failure
 RestartSec=5s
 

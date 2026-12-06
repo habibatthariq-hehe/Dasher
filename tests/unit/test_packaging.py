@@ -86,3 +86,14 @@ class BindAddressTest(unittest.TestCase):
         self.assertNotIn("--host 127.0.0.1", svc)
         self.assertIn("DASHER_BIND_HOST", svc)
         self.assertNotIn("DASHER_BIND_HOST=127.0.0.1", svc)
+
+class SystemdExecStartTest(unittest.TestCase):
+    def test_systemd_no_shell_default_expansion(self):
+        svc = (ROOT / "packaging" / "systemd" / "dasher-backend.service").read_text()
+        # systemd does NOT support shell `${VAR:-default}` in ExecStart
+        self.assertNotIn("${DASHER_BIND_HOST:-", svc)
+        self.assertNotIn("${DASHER_BIND_PORT:-", svc)
+        self.assertIn("--host ${DASHER_BIND_HOST}", svc)
+        self.assertIn("--port ${DASHER_BIND_PORT}", svc)
+        self.assertIn("Environment=DASHER_BIND_HOST=0.0.0.0", svc)
+        self.assertIn("Environment=DASHER_BIND_PORT=8000", svc)
