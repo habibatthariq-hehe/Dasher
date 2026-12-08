@@ -121,7 +121,7 @@ API docs: http://127.0.0.1:8000/docs
 make run-frontend
 ```
 
-UI: http://127.0.0.1:5173 — Vite proxies `/api` to the backend.
+UI: `http://localhost:5173` + local IP/VPN; Vite `host`; proxies `/api`. Packaged UI `http://127.0.0.1:8000` + `http://<machine-ip>:8000`.
 
 ### Terminal 3 — Privileged agent
 
@@ -157,7 +157,7 @@ Then point the backend at the default socket (`/run/Dasher-manager/agent.sock`) 
 
 ## 7. First login
 
-1. Open http://127.0.0.1:5173 in a browser.
+1. Open `http://localhost:5173`, or `http://<machine-ip>:5173` (Vite) / `http://<machine-ip>:8000` (packaged) on LAN/VPN.
 2. On first launch you'll see **Initial setup** — create the first administrator account.
    - Username: e.g. `admin`
    - Password: at least 12 characters, containing letters **and** digits (e.g. `AdminPass123`).

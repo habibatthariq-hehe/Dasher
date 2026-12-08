@@ -1,5 +1,12 @@
 # TASK: Implement WireRouter UI/UX for Dasher
 
+## Implementation status (current repo, honest)
+
+- **Frontend:** 10 `WireRouter*` pages + `WireRouter` components + `api` + `types`; role Admin+Operator. 
+- **Backend:** read-only `wirerouter.snapshot` + 13 reads; **basic WireGuard-native CRUD** interfaces+peers (`POST`/`PATCH`/`PUT`/`DELETE`, Admin+Operator, CSRF, `wirerouter.*`, no secrets, rollback, 422/404/409/502). 
+- **Implemented in frontend:** Interfaces + Tunnels/Peers **Create/Edit/Delete/Save**. 
+- **Not implemented** (rendered honestly, don't invent APIs): Full Tunnel/split/kill-switch, Private DNS, Multi-Core/Failover, route/core/tunnel CRUD, commit-confirm/diff/rollback, Live Monitor. **Real changes require root agent + `wg`/`wg-quick` + `CAP_NET_ADMIN` + `/etc/wireguard`.** Verified Debian13 e2e. 
+
 ## Role
 
 You are a Senior Frontend Engineer and UI/UX Engineer working on Dasher, a Linux server and network management application.

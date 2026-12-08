@@ -117,7 +117,7 @@ VERIFYING
 - Argon2id password hashing.
 - Secure server-side sessions, HttpOnly cookies, SameSite, CSRF, rate limiting.
 - RBAC (backend-enforced).
-- Network: backend binds localhost; agent socket local only; admin requires HTTPS.
+- Network: backend binds `DASHER_BIND_HOST` `0.0.0.0` (not only localhost; local IP + VPN; `127.0.0.1` to restrict); agent socket local only + `SO_PEERCRED`; **HTTPS** `DASHER_REQUIRE_HTTPS`+`DASHER_COOKIE_SECURE`; **firewall + VPN separate**; **no default creds** + `bootstrap`.
 - Filesystem security: root-owned config remains root-owned; backup dir not user-accessible; symlink/path traversal checks.
 - Audit logs: privileged ops, no password/key storage, rollback tracking.
 

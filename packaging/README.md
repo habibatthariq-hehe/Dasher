@@ -14,7 +14,7 @@ debian/conffiles                   /etc/dasher-manager/config.yaml preserved on 
 debian/dasher-manager.postinst     service accounts, dirs, DB migrations, enable services
 debian/dasher-manager.prerm        stop services before remove/upgrade
 debian/dasher-manager.postrm       purge (preserves DB/backups by default)
-systemd/dasher-backend.service     unprivileged backend, localhost
+systemd/dasher-backend.service     unprivileged backend, `0.0.0.0` (`DASHER_BIND_HOST`/`DASHER_BIND_PORT`, LAN/VPN; not only localhost)
 systemd/dasher-agent.service       hardened root agent, restricted paths
 config/config.yaml                 default configuration (conffile)
 ```

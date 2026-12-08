@@ -826,7 +826,7 @@ Every operation must verify:
 ## 12.3 Network Exposure
 
 Default behavior:
-- Backend binds to localhost.
+- Backend binds `DASHER_BIND_HOST` (default `0.0.0.0`; `127.0.0.1` to restrict); `DASHER_BIND_PORT`. **Reachable on local IP / VPN, not only localhost.** **Firewall + VPN restriction separate.** **HTTPS** `DASHER_REQUIRE_HTTPS`+`DASHER_COOKIE_SECURE`. Agent local Unix + `SO_PEERCRED`, not networked.
 - Agent socket is local only.
 - Administrative access requires a trusted management path.
 - Remote access requires HTTPS.

@@ -86,10 +86,10 @@ sudo make run-agent
 
 ### Useful Endpoints
 
-- **Web UI (dev):** `http://127.0.0.1:5173`
-- **API Docs (Swagger):** `http://127.0.0.1:8000/docs`
+- **Web UI (dev):** `http://localhost:5173` + local IP/VPN; `http://127.0.0.1:5173`. **Packaged:** `http://<machine-ip>:8000`.
+- **API Docs (Swagger):** `http://127.0.0.1:8000/docs`; `DASHER_ENABLE_DOCS`.
 - **Health Check:** `http://127.0.0.1:8000/health` (returns `{"status":"ok"}`)
-- **Prometheus Metrics:** `http://127.0.0.1:8000/metrics`
+- **Prometheus Metrics:** `http://127.0.0.1:8000/metrics`; `DASHER_ENABLE_METRICS`, `DASHER_METRICS_TOKEN`.
 
 ### Key Environment Variables
 

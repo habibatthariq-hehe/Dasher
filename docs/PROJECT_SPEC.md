@@ -304,3 +304,8 @@ The project must prioritize safe configuration management over feature quantity.
 ---
 
 **End of Project Specification v1.0**
+
+
+## WireRouter (WireGuard)
+
+Implemented read-only `wirerouter.snapshot` + 13 `GET /api/v1/wirerouter/*`; **basic WireGuard-native CRUD interfaces + peers** `POST`/`PATCH`/`PUT`/`DELETE`, Admin+Operator, safe backup+atomic+apply+verify+rollback, no private/preshared keys, `wirerouter.*`, 422/404/409/502. Bound `DASHER_BIND_HOST` `0.0.0.0` + `DASHER_BIND_PORT`. Full tunnel / private DNS / failover / route/core/tunnel CRUD future. Verified Debian13.

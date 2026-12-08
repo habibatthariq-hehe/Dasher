@@ -63,8 +63,8 @@ Makefile          developer commands
 ```bash
 make install        # pip install backend requirements + npm ci
 make migrate        # apply Alembic migrations (creates Dasher.db)
-make run-backend    # http://127.0.0.1:8000
-make run-frontend   # http://127.0.0.1:5173 (proxies /api to backend)
+make run-backend    # http://127.0.0.1:8000 + local IP/VPN (DASHER_BIND_HOST=0.0.0.0, DASHER_BIND_PORT)
+make run-frontend   # http://localhost:5173 + local IP/VPN (vite --host); proxies /api to backend
 ```
 
 For privileged operations, start the agent separately **as root** (or run with a backend UID/GID that matches your test user):
@@ -73,7 +73,7 @@ For privileged operations, start the agent separately **as root** (or run with a
 sudo make run-agent
 ```
 
-The agent listens on `/run/Dasher-manager/agent.sock` (override with `DASHER_AGENT_SOCKET`). On first launch the UI shows the initial administrator setup page. When installed from the `.deb`, the backend also serves the compiled UI at `http://127.0.0.1:8000`; the frontend dev server is only needed for local development.
+The agent listens on `/run/Dasher-manager/agent.sock` (override with `DASHER_AGENT_SOCKET`). On first launch the UI shows the initial administrator setup page. When installed from the `.deb`, the backend also serves the compiled UI at `http://127.0.0.1:8000` + machine IP/VPN `http://<machine-ip>:8000` (bound `0.0.0.0`; `DASHER_BIND_HOST`/`DASHER_BIND_PORT`); the frontend dev server is only needed for local development.
 
 Configuration is read from environment variables where useful — for example `DASHER_DB_PATH`, `DASHER_AGENT_CONFIGS` (JSON map of config keys to paths), `DASHER_AGENT_ZONE_DIR`, `DASHER_COOKIE_SECURE`, `DASHER_REQUIRE_HTTPS`. See `backend/app/core/config.py` and `backend/app/agent/core/config.py`.
 

@@ -1,5 +1,10 @@
 dasher-manager (0.1.0) unstable; urgency=medium
 
   * Initial Debian package.
+  * WireRouter WireGuard-native CRUD (interfaces + peers); read-only snapshot; safe apply + rollback; `wirerouter.*`.
+  * Bind `DASHER_BIND_HOST` (default `0.0.0.0`) + `DASHER_BIND_PORT`; LAN/VPN; not only localhost.
+  * Fix `systemd` `ExecStart` `${VAR}` (no shell `${VAR:-default}`); `DASHER_BIND_*` `Environment`.
+  * Hardening: `services/main` `bearer`; `monitoring.is_default`; `token_type=cookie`; `utcnow`; `asyncio.to_thread`; read-RBAC Admin+Operator; `DASHER_ENABLE_DOCS`/`DASHER_ENABLE_METRICS`/`DASHER_METRICS_TOKEN`.
+  * No `dpkg-reconfigure`.
 
  -- Dasher Manager Contributors <maintainers@dasher-manager.invalid>  Sun, 22 Nov 2026 00:00:00 +0000

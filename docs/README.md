@@ -5,4 +5,4 @@
 - [ARCHITECTURE.md](ARCHITECTURE.md) — condensed diagrams and constraints.
 - [RUNNING_ON_DEBIAN.md](RUNNING_ON_DEBIAN.md) — step-by-step install, run and verification guide.
 
-The build plan and progress log live at the repository root: [plan.md](../plan.md), [progress.md](../progress.md), [REMAINING_WORK_PLAN.md](../REMAINING_WORK_PLAN.md).
+Project docs: [plan.md](plan.md), [progress.md](progress.md), [REMAINING_WORK_PLAN.md](REMAINING_WORK_PLAN.md); WireRouter [frontend/WireRouter-Design.md](../frontend/WireRouter-Design.md); packaging [packaging/README.md](../packaging/README.md).
