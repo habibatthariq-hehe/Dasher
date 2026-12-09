@@ -79,6 +79,12 @@ class PackagingTest(unittest.TestCase):
                 "run/dasher-manager",
             ):
                 self.assertTrue((root / path).exists(), f"missing staged path: {path}")
+            cli = root / "usr/bin/dasher-admin"
+            self.assertTrue(cli.stat().st_mode & 0o111, "dasher-admin must be executable")
+            self.assertTrue(
+                cli.read_text().startswith("#!/usr/lib/dasher-manager/venv/bin/python"),
+                "packaged dasher-admin must use the application venv interpreter",
+            )
 
     def test_conffile_declared(self):
         debian = ROOT / "packaging" / "debian"

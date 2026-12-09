@@ -28,6 +28,19 @@ ROLES = ("Administrator", "Operator", "Viewer")
 
 
 def _bootstrap_paths() -> None:
+    # Packaged installs carry dependencies in the application venv, while the
+    # shebang may resolve to the system python3 (which lacks sqlalchemy etc).
+    # Re-exec once with the venv interpreter when the installed layout exists.
+    venv_python = Path("/usr/lib/dasher-manager/venv/bin/python")
+    if venv_python.is_file() and not os.getenv("_DASHER_ADMIN_VENV"):
+        try:
+            same = venv_python.resolve() == Path(sys.executable).resolve()
+        except OSError:
+            same = False
+        if not same:
+            env = {**os.environ, "_DASHER_ADMIN_VENV": "1"}
+            os.execve(venv_python, [str(venv_python), str(Path(__file__).resolve()), *sys.argv[1:]], env)
+
     candidates = (
         Path("/usr/lib/dasher-manager"),
         Path(__file__).resolve().parents[1],
@@ -45,11 +58,12 @@ _bootstrap_paths()
 
 
 def _backend():
+    from pydantic import TypeAdapter
+
     from backend.app.core.database import SessionLocal, init_database
     from backend.app.models import User
     from backend.app.schemas.auth import Password, Username
     from backend.app.security import create_user, hash_password, normalize_username, record_audit, revoke_all_sessions
-    from pydantic import TypeAdapter
 
     return {
         "SessionLocal": SessionLocal,

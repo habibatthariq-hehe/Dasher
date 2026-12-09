@@ -88,6 +88,12 @@ def stage(root: Path) -> Path:
     cli = root / "usr/bin/dasher-admin"
     if cli.exists():
         cli.chmod(0o755)
+        # Dependencies live in the application venv on installed systems, so
+        # the packaged CLI must not run under the system python3.
+        lines = cli.read_text(encoding="utf-8").splitlines(keepends=True)
+        if lines and lines[0].startswith("#!"):
+            lines[0] = "#!/usr/lib/dasher-manager/venv/bin/python\n"
+            cli.write_text("".join(lines), encoding="utf-8")
 
     for directory in (
         "var/lib/dasher-manager/backups", "var/lib/dasher-manager/operations",
