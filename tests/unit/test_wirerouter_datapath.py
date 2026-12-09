@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 
 from backend.app.agent.operations.wirerouter_datapath import (
     apply_managed_hooks,
@@ -123,6 +124,104 @@ class ClientSubnetsTest(unittest.TestCase):
     def test_union_of_peer_allowed_ips(self):
         cfg = {"peers": [{"allowed_ips": ["10.8.0.2/32"]}, {"allowed_ips": ["10.8.0.3/32", "10.8.0.2/32"]}]}
         self.assertEqual(client_subnets_for(cfg), ["10.8.0.2/32", "10.8.0.3/32"])
+
+
+class ApplyDatapathTest(unittest.TestCase):
+    def setUp(self):
+        import json as _json
+        import tempfile
+        from types import SimpleNamespace
+
+        self._tmpdir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmpdir.cleanup)
+        self.wg_dir = Path(self._tmpdir.name) / "wireguard"
+        self.wg_dir.mkdir()
+        self.sysctl_conf = Path(self._tmpdir.name) / "sysctl" / "99-dasher.conf"
+        self.settings = SimpleNamespace(wireguard_dir=str(self.wg_dir), sysctl_conf=str(self.sysctl_conf))
+        (self.wg_dir / "wg0.conf").write_text("[Interface]\nAddress = 10.8.0.1/24, fd00:8::1/64\n\n[Peer]\nPublicKey = x\n")
+        (self.wg_dir / "wg0.dasher.json").write_text(_json.dumps({
+            "routing_enabled": True, "nat6": False, "boot_persistent": True, "routes": ["192.168.30.0/24"],
+        }))
+        (self.wg_dir / "wg1.conf").write_text("[Interface]\nAddress = 10.9.0.1/24\n")
+        self.calls = []
+
+    def _fake_run(self, argv, **kwargs):
+        import subprocess
+
+        self.calls.append(list(argv))
+        if argv[:3] == ["ip", "route", "show"]:
+            return subprocess.CompletedProcess(argv, 0, stdout="default via 203.0.113.1 dev eth0 proto dhcp\n", stderr="")
+        return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+    def test_validate_address_accepts_dual_stack(self):
+        from backend.app.agent.operations.wirerouter_crud import validate_address
+
+        self.assertEqual(validate_address("10.8.0.1/24, fd00:8::1/64", "address"), "10.8.0.1/24, fd00:8::1/64")
+        with self.assertRaises(ValueError):
+            validate_address("10.8.0.1/24, garbage", "address")
+        with self.assertRaises(ValueError):
+            validate_address("10.8.0.1", "address")
+
+    def test_apply_datapath_writes_ruleset_sysctl_and_executes(self):
+        from unittest.mock import patch
+
+        from backend.app.agent.operations import wireguard as wg_module
+        from backend.app.agent.operations.wirerouter_crud import _apply_datapath
+
+        with patch.object(wg_module, "_run", side_effect=self._fake_run):
+            summary = _apply_datapath(self.settings)
+
+        self.assertEqual(summary["egress"], "eth0")
+        self.assertTrue(summary["forward_v4"])
+        self.assertTrue(summary["forward_v6"])
+        self.assertEqual(summary["interfaces"], ["wg0"])
+        ruleset = (self.wg_dir / "dasher-wg.nft").read_text()
+        self.assertIn("masquerade", ruleset)
+        self.assertIn("net.ipv4.ip_forward = 1", self.sysctl_conf.read_text())
+        self.assertIn(["nft", "-c", "-f", str(self.wg_dir / "dasher-wg.nft.tmp")], self.calls)
+        self.assertIn(["nft", "-f", str(self.wg_dir / "dasher-wg.nft")], self.calls)
+        self.assertIn(["sysctl", "-w", "net.ipv4.ip_forward=1"], self.calls)
+        self.assertIn(["ip", "route", "replace", "192.168.30.0/24", "dev", "wg0"], self.calls)
+
+    def test_failed_nft_validation_leaves_previous_ruleset_untouched(self):
+        import subprocess
+        from unittest.mock import patch
+
+        from backend.app.agent.operations import wireguard as wg_module
+        from backend.app.agent.operations.wirerouter_crud import _apply_datapath
+
+        previous = "# previous good ruleset\n"
+        (self.wg_dir / "dasher-wg.nft").write_text(previous)
+
+        def failing_run(argv, **kwargs):
+            self.calls.append(list(argv))
+            if argv[:2] == ["nft", "-c"]:
+                return subprocess.CompletedProcess(argv, 1, stdout="", stderr="syntax error")
+            if argv[:3] == ["ip", "route", "show"]:
+                return subprocess.CompletedProcess(argv, 0, stdout="default via 203.0.113.1 dev eth0\n", stderr="")
+            return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+        with patch.object(wg_module, "_run", side_effect=failing_run):
+            with self.assertRaises(Exception):
+                _apply_datapath(self.settings)
+        self.assertEqual((self.wg_dir / "dasher-wg.nft").read_text(), previous)
+        self.assertFalse(self.sysctl_conf.exists())
+        self.assertNotIn(["nft", "-f", str(self.wg_dir / "dasher-wg.nft")], self.calls)
+
+    def test_no_routing_interfaces_disables_forwarding(self):
+        import json as _json
+        from unittest.mock import patch
+
+        from backend.app.agent.operations import wireguard as wg_module
+        from backend.app.agent.operations.wirerouter_crud import _apply_datapath
+
+        (self.wg_dir / "wg0.dasher.json").write_text(_json.dumps({"routing_enabled": False, "routes": []}))
+        with patch.object(wg_module, "_run", side_effect=self._fake_run):
+            summary = _apply_datapath(self.settings)
+        self.assertEqual(summary["interfaces"], [])
+        self.assertFalse(summary["forward_v4"])
+        self.assertIn("net.ipv4.ip_forward = 0", self.sysctl_conf.read_text())
+        self.assertFalse((self.wg_dir / "dasher-wg.nft").exists())
 
 
 if __name__ == "__main__":

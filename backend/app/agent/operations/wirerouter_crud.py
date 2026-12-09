@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import os
 import re
 import stat
@@ -12,7 +13,8 @@ from pathlib import Path
 
 from ..ipc.protocol import AgentError
 from . import wireguard
-from .wireguard_config import backup, restore, write_atomic  # noqa: F401
+from . import wirerouter_datapath as datapath
+from .wireguard_config import backup, parse_wg, restore, write_atomic  # noqa: F401
 
 KEY_RE = re.compile(r"^[A-Za-z0-9+/]{43}=$")
 IFACE_RE = re.compile(r"^[A-Za-z0-9_=+.-]{1,15}$")
@@ -76,13 +78,17 @@ def validate_cidr(value: object, label: str) -> str:
 def validate_address(value: object, label: str) -> str:
     if not isinstance(value, str) or not value:
         raise ValueError(f"{label} is required")
-    if "/" not in value:
-        raise ValueError(f"invalid {label}: require CIDR prefix (e.g. 10.0.0.1/24)")
-    try:
-        ipaddress.ip_interface(value)
-    except ValueError as exc:
-        raise ValueError(f"invalid {label}: {value!r}") from exc
-    return value
+    parts = [part.strip() for part in value.split(",")]
+    if not parts or any(not part for part in parts):
+        raise ValueError(f"invalid {label}: {value!r}")
+    for part in parts:
+        if "/" not in part:
+            raise ValueError(f"invalid {label}: require CIDR prefix (e.g. 10.0.0.1/24)")
+        try:
+            ipaddress.ip_interface(part)
+        except ValueError as exc:
+            raise ValueError(f"invalid {label}: {value!r}") from exc
+    return ", ".join(parts)
 
 
 def validate_allowed_ips(values: object) -> list[str]:
@@ -161,6 +167,128 @@ def wireguard_dir(settings: object) -> str:
 def conf_path(settings: object, interface: str) -> Path:
     validate_interface_name(interface)
     return Path(wireguard_dir(settings)) / f"{interface}.conf"
+
+
+# ---------------------------------------------------------------- datapath
+def _sidecar_path(settings: object, interface: str) -> Path:
+    return Path(wireguard_dir(settings)) / f"{interface}.dasher.json"
+
+
+def _read_sidecar(settings: object, interface: str) -> dict:
+    try:
+        data = json.loads(_sidecar_path(settings, interface).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_sidecar(settings: object, interface: str, data: dict) -> None:
+    write_atomic(_sidecar_path(settings, interface), json.dumps(data, sort_keys=True) + "\n", mode=0o600)
+
+
+def _collect_managed_interfaces(settings: object) -> list[dict]:
+    interfaces: list[dict] = []
+    directory = Path(wireguard_dir(settings))
+    if not directory.is_dir():
+        return interfaces
+    for conf in sorted(directory.glob("*.conf")):
+        name = conf.stem
+        try:
+            validate_interface_name(name)
+            parsed = parse_wg(conf.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        section = parsed.find_interface()
+        address = section.get("Address") if section else None
+        sidecar = _read_sidecar(settings, name)
+        routes = sidecar.get("routes") if isinstance(sidecar.get("routes"), list) else []
+        interfaces.append({
+            "name": name,
+            "address": address,
+            "routing_enabled": bool(sidecar.get("routing_enabled", False)),
+            "nat6": bool(sidecar.get("nat6", False)),
+            "boot_persistent": bool(sidecar.get("boot_persistent", True)),
+            "routes": [r for r in routes if isinstance(r, str)],
+        })
+    return interfaces
+
+
+def _default_egress() -> str | None:
+    result = wireguard._run(["ip", "route", "show", "default"])
+    if result is None or result.returncode != 0 or not result.stdout.strip():
+        return None
+    tokens = result.stdout.split()
+    if "dev" in tokens:
+        index = tokens.index("dev")
+        if index + 1 < len(tokens):
+            return tokens[index + 1]
+    return None
+
+
+def _run_checked(argv: list[str]) -> None:
+    result = wireguard._run(argv)
+    if result is None:
+        raise AgentError("internal_error", f"required command unavailable: {argv[0]}")
+    if result.returncode != 0:
+        detail = (result.stderr or "").strip().splitlines()[0][:200] if result.stderr else ""
+        raise AgentError("internal_error", f"command failed: {argv[0]} {argv[1] if len(argv) > 1 else ''}".strip() + (f": {detail}" if detail else ""))
+
+
+def _run_tolerant(argv: list[str]) -> None:
+    wireguard._run(argv)
+
+
+def _apply_datapath(settings: object) -> dict:
+    interfaces = _collect_managed_interfaces(settings)
+    routing = [i for i in interfaces if i["routing_enabled"]]
+    egress = _default_egress() if routing else None
+    ruleset = datapath.render_nft_ruleset(interfaces, egress)
+    directory = Path(wireguard_dir(settings))
+    ruleset_path = directory / datapath.RULESET_NAME
+
+    if ruleset:
+        tmp_path = directory / (datapath.RULESET_NAME + ".tmp")
+        write_atomic(tmp_path, ruleset, mode=0o644)
+        validation = wireguard._run(["nft", "-c", "-f", str(tmp_path)])
+        if validation is None or validation.returncode != 0:
+            tmp_path.unlink(missing_ok=True)
+            raise AgentError("internal_error", "nftables ruleset validation failed")
+        write_atomic(ruleset_path, ruleset, mode=0o644)
+        tmp_path.unlink(missing_ok=True)
+        _run_tolerant(["nft", "delete", "table", "inet", datapath.NFT_TABLE])
+        _run_checked(["nft", "-f", str(ruleset_path)])
+    else:
+        _run_tolerant(["nft", "delete", "table", "inet", datapath.NFT_TABLE])
+        ruleset_path.unlink(missing_ok=True)
+
+    queue_v4 = any(isinstance(n, ipaddress.IPv4Network) for i in routing for n in datapath.parse_networks(i.get("address")))
+    queue_v6 = any(isinstance(n, ipaddress.IPv6Network) for i in routing for n in datapath.parse_networks(i.get("address")))
+    sysctl_path = Path(getattr(settings, "sysctl_conf", None) or "/etc/sysctl.d/99-dasher-wirerouter.conf")
+    write_atomic(sysctl_path, datapath.render_sysctl_dropin(queue_v4, queue_v6), mode=0o644)
+    _run_checked(["sysctl", "-w", f"net.ipv4.ip_forward={1 if queue_v4 else 0}"])
+    _run_checked(["sysctl", "-w", f"net.ipv6.conf.all.forwarding={1 if queue_v6 else 0}"])
+
+    for iface in routing:
+        for route in iface["routes"]:
+            _run_checked(["ip", "route", "replace", route, "dev", iface["name"]])
+
+    return {
+        "egress": egress,
+        "forward_v4": queue_v4,
+        "forward_v6": queue_v6,
+        "interfaces": [i["name"] for i in routing],
+        "ruleset_path": str(ruleset_path) if ruleset else None,
+    }
+
+
+def _remove_managed_hooks(settings: object, interface: str) -> None:
+    conf = conf_path(settings, interface)
+    if not conf.exists():
+        return
+    original = conf.read_text(encoding="utf-8")
+    stripped = datapath.strip_managed_hooks(original)
+    if stripped != original:
+        write_atomic(conf, stripped, mode=0o600)
 
 
 # ---------------------------------------------------------------- keys
