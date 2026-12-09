@@ -76,6 +76,10 @@ export default function LoginPage() {
         >
           {mutation.isPending ? 'Signing in…' : 'Sign in'}
         </Button>
+        <p className="text-xs leading-5 text-slate-400">
+          Forgot your password? An Administrator or Operator with terminal access to this server can reset it with{' '}
+          <code className="rounded bg-slate-800 px-1 py-0.5 text-slate-200">sudo dasher-admin reset-password &lt;username&gt;</code>
+        </p>
       </form>
     </div>
   );

@@ -29,11 +29,14 @@ const WireRouterFailoverPage = lazy(() => import('./pages/WireRouterFailover'));
 const WireRouterConfigHistoryPage = lazy(() => import('./pages/WireRouterConfigHistory'));
 
 function ProtectedRoute({ children }: { children: ReactNode }) {
-  const { user, loading } = useAuth();
+  const { user, loading, needsBootstrap } = useAuth();
   const location = useLocation();
 
   if (loading) {
     return <Loading label="Checking session…" />;
+  }
+  if (!user && needsBootstrap) {
+    return <Navigate to="/bootstrap" replace />;
   }
   if (!user) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
