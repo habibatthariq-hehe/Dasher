@@ -151,6 +151,8 @@ class ApplyDatapathTest(unittest.TestCase):
         self.calls.append(list(argv))
         if argv[:2] == ["wg", "show"]:
             return subprocess.CompletedProcess(argv, 0, stdout="interface: wg0\n", stderr="")
+        if argv[:3] == ["ip", "link", "show"]:
+            return subprocess.CompletedProcess(argv, 0, stdout="2: wg0: <POINTOPOINT> mtu 1420 state UP mode DEFAULT\n", stderr="")
         if argv[:3] == ["ip", "route", "show"]:
             return subprocess.CompletedProcess(argv, 0, stdout="default via 203.0.113.1 dev eth0 proto dhcp\n", stderr="")
         return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")

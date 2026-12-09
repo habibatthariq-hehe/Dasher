@@ -284,7 +284,7 @@ def _apply_datapath_locked(settings: object) -> dict:
         _run_tolerant(["sysctl", "-w", "net.ipv6.conf.all.forwarding=0"])
 
     for iface in routing:
-        if not _kernel_present(iface["name"]):
+        if not _link_is_up(iface["name"]):
             continue
         for route in iface["routes"]:
             _run_checked(["ip", "route", "replace", route, "dev", iface["name"]])

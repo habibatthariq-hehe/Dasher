@@ -1019,9 +1019,11 @@ class InterfaceLifecycleTest(unittest.TestCase):
 
             def stopped_factory(argv, *a, **k):
                 if argv[:2] == ["wg", "show"]:
-                    return _completed(returncode=1, stderr="Unable to access interface")
+                    return _completed(stdout="interface: wg0\n")
+                if argv[:3] == ["ip", "link", "show"]:
+                    return _completed(stdout="2: wg0: <POINTOPOINT> mtu 1420 qdisc noop state DOWN mode DEFAULT\n")
                 if argv[:3] == ["ip", "route", "replace"]:
-                    return _completed(returncode=1, stderr='Error: Device "wg0" does not exist.')
+                    return _completed(returncode=1, stderr="Error: Device for nexthop is not up.")
                 if argv[:3] == ["ip", "route", "show"]:
                     return _completed(stdout="default via 203.0.113.1 dev eth0 proto dhcp\n")
                 return _lifecycle_run_factory()(argv, *a, **k)
