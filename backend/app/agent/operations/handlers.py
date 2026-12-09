@@ -116,6 +116,8 @@ def dispatch(settings: AgentSettings, request: AgentRequest) -> dict[str, object
         return wirerouter_crud.peer_update(settings, parameters)
     if operation == "wirerouter.peer.delete":
         return wirerouter_crud.peer_delete(settings, parameters)
+    if operation == "wirerouter.client_profile.create":
+        return wirerouter_crud.client_profile_create(settings, parameters)
     if operation == "systemd.status":
         executable = shutil.which("systemctl")
         if executable is None:

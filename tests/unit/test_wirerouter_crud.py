@@ -881,6 +881,77 @@ class InterfaceLifecycleTest(unittest.TestCase):
             self.assertNotIn(["wg", "syncconf"], [c[:2] for c in calls])
             self.assertIn(KEY_B, (Path(settings.wireguard_dir) / "wg0.conf").read_text())
 
+    def test_client_profile_full_mode_allocates_and_builds_config(self):
+        from backend.app.agent.operations.wirerouter_crud import client_profile_create
+
+        key_c = "C" * 43 + "="
+        with tempfile.TemporaryDirectory() as d:
+            settings = _lifecycle_settings(d)
+            Path(settings.wireguard_dir).mkdir(parents=True)
+            conf = Path(settings.wireguard_dir) / "wg0.conf"
+            conf.write_text(
+                "[Interface]\nPrivateKey = " + KEY_A + "\nListenPort = 51820\nAddress = 10.8.0.1/24, fd00:8::1/64\nMTU = 1420\n"
+                "\n[Peer]\nPublicKey = " + key_c + "\nAllowedIPs = 10.8.0.2/32, fd00:8::2/128\n"
+            )
+            with patch.object(wireguard, "_run", side_effect=_lifecycle_run_factory()):
+                res = client_profile_create(settings, {
+                    "interface_id": "wg0", "name": "phone", "mode": "full",
+                    "exclusions": ["192.168.30.0/24"], "endpoint": "203.0.113.10:51820",
+                    "dns_servers": ["10.8.0.1", "1.1.1.1"], "persistent_keepalive": 25,
+                })
+            self.assertEqual(res["tunnel_addresses"], ["10.8.0.3/32", "fd00:8::3/128"])
+            client = res["client_config"]
+            self.assertIn(f"PrivateKey = {KEY_A}", client)
+            self.assertIn("Address = 10.8.0.3/32, fd00:8::3/128", client)
+            self.assertIn("DNS = 10.8.0.1, 1.1.1.1", client)
+            self.assertIn("Endpoint = 203.0.113.10:51820", client)
+            self.assertIn("PersistentKeepalive = 25", client)
+            self.assertLess(client.index("192.168.30.0/24"), client.index("0.0.0.0/0"))
+            self.assertIn("::/0", client)
+            server_text = conf.read_text()
+            self.assertIn("PublicKey = " + KEY_B, server_text)
+            self.assertIn("# name=phone", server_text)
+            self.assertNotIn(KEY_A, server_text.split("[Peer]")[-1].split("PublicKey = " + KEY_B)[-1])
+
+    def test_client_profile_split_mode_exact_networks(self):
+        from backend.app.agent.operations.wirerouter_crud import client_profile_create
+
+        with tempfile.TemporaryDirectory() as d:
+            settings = _lifecycle_settings(d)
+            Path(settings.wireguard_dir).mkdir(parents=True)
+            (Path(settings.wireguard_dir) / "wg0.conf").write_text(
+                "[Interface]\nPrivateKey = " + KEY_A + "\nAddress = 10.8.0.1/24\n")
+            with patch.object(wireguard, "_run", side_effect=_lifecycle_run_factory()):
+                res = client_profile_create(settings, {
+                    "interface_id": "wg0", "name": "laptop", "mode": "split",
+                    "split_networks": ["192.168.7.0/24"], "endpoint": "203.0.113.10:51820",
+                })
+            self.assertIn("AllowedIPs = 192.168.7.0/24", res["client_config"])
+            self.assertNotIn("0.0.0.0/0", res["client_config"])
+            self.assertEqual(res["tunnel_addresses"], ["10.8.0.2/32"])
+
+    def test_client_profile_validation_and_rollback(self):
+        from backend.app.agent.operations.wirerouter_crud import client_profile_create
+
+        with tempfile.TemporaryDirectory() as d:
+            settings = _lifecycle_settings(d)
+            Path(settings.wireguard_dir).mkdir(parents=True)
+            conf = Path(settings.wireguard_dir) / "wg0.conf"
+            original = "[Interface]\nPrivateKey = " + KEY_A + "\nAddress = 10.8.0.1/24\n"
+            conf.write_text(original)
+            with patch.object(wireguard, "_run", side_effect=_lifecycle_run_factory()):
+                with self.assertRaises(ValueError):
+                    client_profile_create(settings, {"interface_id": "wg0", "name": "x", "mode": "disabled", "endpoint": "h:1"})
+                with self.assertRaises(ValueError):
+                    client_profile_create(settings, {"interface_id": "wg0", "name": "x", "mode": "full"})
+            with patch.object(wireguard, "_run", side_effect=_wg_mock_factory(fail_syncconf=True)):
+                with self.assertRaises(AgentError):
+                    client_profile_create(settings, {
+                        "interface_id": "wg0", "name": "x", "mode": "split",
+                        "split_networks": ["192.168.7.0/24"], "endpoint": "h:51820",
+                    })
+            self.assertEqual(conf.read_text(), original)
+
     def test_delete_stopped_routing_interface(self):
         with tempfile.TemporaryDirectory() as d:
             settings = _lifecycle_settings(d)

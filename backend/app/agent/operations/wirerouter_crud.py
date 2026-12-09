@@ -872,6 +872,137 @@ def _peer_delete_inner(settings: object, params: dict) -> dict:
 
 
 
+def _allocate_tunnel_addresses(cfg, address: str | None) -> list[str]:
+    networks = datapath.parse_networks(address)
+    if not networks:
+        raise ValueError("interface has no address to allocate a tunnel address from")
+    used: set[int] = set()
+    for part in [p.strip() for p in str(address).split(",") if p.strip()]:
+        used.add(int(ipaddress.ip_interface(part).ip))
+    for peer in cfg.peers():
+        for allowed in peer.allowed_ips or []:
+            try:
+                used.add(int(ipaddress.ip_interface(allowed).ip))
+            except ValueError:
+                continue
+    allocated: list[str] = []
+    seen_families: set[int] = set()
+    for network in networks:
+        family = network.version
+        if family in seen_families:
+            continue
+        seen_families.add(family)
+        host = int(network.network_address) + 1
+        broadcast = int(network.broadcast_address)
+        while host in used and host < broadcast:
+            host += 1
+        if host >= broadcast:
+            raise ValueError("no free tunnel address in interface subnet")
+        used.add(host)
+        allocated.append(f"{ipaddress.ip_address(host)}/{network.max_prefixlen}")
+    return allocated
+
+
+def _client_profile_create_inner(settings: object, params: dict) -> dict:
+    from .wireguard_config import WgPeer
+
+    interface = params.get("interface_id") or params.get("interface")
+    conf, cfg, original = _load_conf(settings, interface)
+    section = cfg.find_interface()
+    if section is None:
+        raise AgentError("not_found", f"interface {interface} not found")
+    name = params.get("name")
+    if not isinstance(name, str) or not name.strip() or any(c in name for c in ("\n", "\r", "#")):
+        raise ValueError("name must be a single-line string without '#'")
+    name = name.strip()
+    mode = params.get("mode")
+    if mode not in ("split", "full"):
+        raise ValueError("mode must be 'split' or 'full'")
+    endpoint = validate_endpoint(params.get("endpoint"))
+    if endpoint is None:
+        raise ValueError("endpoint is required to create a client profile")
+    split_networks = validate_allowed_ips(params.get("split_networks") or [])
+    exclusions = validate_allowed_ips(params.get("exclusions") or [])
+    dns_servers = params.get("dns_servers") or []
+    if not isinstance(dns_servers, list):
+        raise ValueError("dns_servers must be a list of IP addresses")
+    for server in dns_servers:
+        if not isinstance(server, str):
+            raise ValueError("dns_servers must be a list of IP addresses")
+        try:
+            ipaddress.ip_address(server)
+        except ValueError as exc:
+            raise ValueError(f"invalid dns server: {server!r}") from exc
+    keepalive = validate_keepalive(params.get("persistent_keepalive"))
+    mtu = validate_mtu(params.get("mtu"))
+    if mtu is None and section.get("MTU"):
+        try:
+            mtu = validate_mtu(int(section.get("MTU")))
+        except (TypeError, ValueError):
+            mtu = None
+
+    tunnel_addresses = _allocate_tunnel_addresses(cfg, section.get("Address"))
+    client_private, client_public = genkey()
+    server_public = _public_from_private(_read_private_key(conf))
+    if not server_public:
+        raise AgentError("internal_error", "could not derive server public key")
+
+    backup_path = backup(conf)
+    try:
+        cfg.add_peer(WgPeer(public_key=client_public, allowed_ips=tunnel_addresses, name=name))
+        _write_preserve(conf, cfg.render())
+        _apply_peer_change(conf.stem, conf)
+    except Exception:
+        try:
+            restore(backup_path, conf)
+            _reapply_original(conf)
+        finally:
+            backup_path.unlink(missing_ok=True)
+        raise
+    backup_path.unlink(missing_ok=True)
+
+    if mode == "full":
+        mode_networks = list(exclusions) + ["0.0.0.0/0"]
+        if any(isinstance(n, ipaddress.IPv6Network) for n in datapath.parse_networks(section.get("Address"))):
+            mode_networks.append("::/0")
+    else:
+        mode_networks = split_networks or [str(n) for n in datapath.parse_networks(section.get("Address"))]
+
+    client_lines = [
+        "[Interface]",
+        f"PrivateKey = {client_private}",
+        f"Address = {', '.join(tunnel_addresses)}",
+    ]
+    if dns_servers:
+        client_lines.append(f"DNS = {', '.join(dns_servers)}")
+    if mtu:
+        client_lines.append(f"MTU = {mtu}")
+    client_lines += [
+        "",
+        "[Peer]",
+        f"PublicKey = {server_public}",
+        f"Endpoint = {endpoint}",
+        f"AllowedIPs = {', '.join(mode_networks)}",
+    ]
+    if keepalive:
+        client_lines.append(f"PersistentKeepalive = {keepalive}")
+
+    return {
+        "peer_public_key": client_public,
+        "tunnel_addresses": tunnel_addresses,
+        "client_config": "\n".join(client_lines) + "\n",
+        "mode": mode,
+        "interface_id": conf.stem,
+        "name": name,
+    }
+
+
+def client_profile_create(settings: object, params: dict) -> dict:
+    interface = validate_interface_name(params.get("interface_id") or params.get("interface"))
+    with _iface_lock(interface):
+        return _client_profile_create_inner(settings, params)
+
+
 def peer_create(settings: object, params: dict) -> dict:
     interface = validate_interface_name(params.get("interface_id") or params.get("interface"))
     with _iface_lock(interface):
