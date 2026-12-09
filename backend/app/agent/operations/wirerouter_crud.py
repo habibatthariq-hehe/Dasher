@@ -345,6 +345,80 @@ def _run_ip(args: list[str]) -> None:
         raise AgentError("internal_error", f"ip {' '.join(args)} failed")
 
 
+def _kernel_present(interface: str) -> bool:
+    result = wireguard._run(["wg", "show", interface])
+    return result is not None and result.returncode == 0 and bool((result.stdout or "").strip())
+
+
+def _apply_peer_change(interface: str, conf: Path) -> None:
+    """Apply a peer config change to the kernel, or config-only when stopped."""
+    if _kernel_present(interface):
+        _apply_syncconf(interface, conf)
+        if not _verify(interface):
+            raise AgentError("internal_error", "wg verify failed after peer change")
+    else:
+        section = parse_wg(conf.read_text(encoding="utf-8")).find_interface()
+        if section is None:
+            raise AgentError("internal_error", "wg config read-back failed after peer change")
+
+
+def _routing_params(params: dict, base: dict | None = None) -> dict:
+    merged: dict = {
+        "routing_enabled": False,
+        "nat6": False,
+        "boot_persistent": True,
+        "routes": [],
+    }
+    if base:
+        for key in merged:
+            if key in base:
+                merged[key] = base[key]
+    for key in ("routing_enabled", "nat6", "boot_persistent"):
+        if key in params:
+            if not isinstance(params[key], bool):
+                raise ValueError(f"{key} must be a boolean")
+            merged[key] = params[key]
+    if "routes" in params:
+        routes = params.get("routes")
+        if not isinstance(routes, list):
+            raise ValueError("routes must be a list of CIDR strings")
+        merged["routes"] = [validate_cidr(route, "route") for route in routes]
+    return merged
+
+
+def _boot_link_path(settings: object, interface: str) -> Path:
+    wants_dir = getattr(settings, "systemd_wants_dir", None) or "/etc/systemd/system/multi-user.target.wants"
+    return Path(wants_dir) / f"wg-quick@{interface}.service"
+
+
+def _enable_boot_persistence(settings: object, interface: str) -> bool:
+    target = getattr(settings, "wg_quick_service", None) or "/usr/lib/systemd/system/wg-quick@.service"
+    link = _boot_link_path(settings, interface)
+    try:
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.unlink(missing_ok=True)
+        os.symlink(target, link)
+        return True
+    except OSError:
+        return False
+
+
+def _disable_boot_persistence(settings: object, interface: str) -> None:
+    try:
+        _boot_link_path(settings, interface).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _hooks_for(settings: object, iface: dict):
+    post_up, pre_down = datapath.hook_commands(
+        iface,
+        egress=_default_egress(),
+        ruleset_path=str(Path(wireguard_dir(settings)) / datapath.RULESET_NAME),
+    )
+    return datapath.hooks_to_text(post_up, pre_down)
+
+
 # ---------------------------------------------------------------- interface CRUD
 def _public_from_private(private: str) -> str | None:
     result = wireguard._run(["wg", "pubkey"], input=private + "\n")
@@ -360,6 +434,7 @@ def _interface_create_inner(settings: object, params: dict) -> dict:
     if address is not None:
         address = validate_address(address, "address")
     mtu = validate_mtu(params.get("mtu"))
+    routing = _routing_params(params)
     conf = conf_path(settings, name)
     if conf.exists():
         raise AgentError("conflict", f"interface {name} already exists")
@@ -371,10 +446,17 @@ def _interface_create_inner(settings: object, params: dict) -> dict:
     if mtu:
         lines.append(f"MTU = {mtu}")
     content = "\n".join(lines) + "\n"
+    iface = {"name": name, "address": address, **routing}
+    if routing["routing_enabled"]:
+        post_text, pre_text = _hooks_for(settings, iface)
+        content = datapath.apply_managed_hooks(content, post_text, pre_text)
 
     created_link = False
+    datapath_summary = None
+    boot_applied = False
     try:
         write_atomic(conf, content, mode=0o600)
+        _write_sidecar(settings, name, routing)
         _run_ip(["link", "add", "dev", name, "type", "wireguard"])
         created_link = True
         _apply_syncconf(name, conf)
@@ -387,11 +469,17 @@ def _interface_create_inner(settings: object, params: dict) -> dict:
         _run_ip(link_args)
         if not _verify(name):
             raise AgentError("internal_error", "wg verify failed after create")
+        if routing["routing_enabled"]:
+            datapath_summary = _apply_datapath(settings)
+        if routing["boot_persistent"]:
+            boot_applied = _enable_boot_persistence(settings, name)
     except Exception:
         # rollback: remove link + file, no partial persisted CRUD
         if created_link:
             wireguard._run(["ip", "link", "del", name])
         conf.unlink(missing_ok=True)
+        _sidecar_path(settings, name).unlink(missing_ok=True)
+        _disable_boot_persistence(settings, name)
         raise
 
     return {
@@ -403,6 +491,12 @@ def _interface_create_inner(settings: object, params: dict) -> dict:
         "address": address,
         "mtu": mtu,
         "created": True,
+        "routing_enabled": routing["routing_enabled"],
+        "nat6": routing["nat6"],
+        "boot_persistent": routing["boot_persistent"],
+        "boot_persistent_applied": boot_applied,
+        "routes": routing["routes"],
+        "egress": datapath_summary["egress"] if datapath_summary else None,
     }
 
 
@@ -420,28 +514,62 @@ def _interface_update_inner(settings: object, params: dict) -> dict:
         address = validate_address(address, "address")
     mtu_provided = "mtu" in params
     mtu = validate_mtu(params.get("mtu"))
-
+    base_sidecar = _read_sidecar(settings, name)
+    routing = _routing_params(params, base=base_sidecar)
+    was_routing = bool(base_sidecar.get("routing_enabled", False))
+    sidecar_path = _sidecar_path(settings, name)
+    original_sidecar = sidecar_path.read_text(encoding="utf-8") if sidecar_path.exists() else None
 
     original_text = conf.read_text(encoding="utf-8")
     backup_path = backup(conf)
+    datapath_summary = None
+    boot_applied = False
     try:
         new_text = _render_update(original_text, name, listen_port, address_provided, address, mtu_provided, mtu)
+        section = parse_wg(new_text).find_interface()
+        effective_address = section.get("Address") if section else address
+        iface = {"name": name, "address": effective_address, **routing}
+        if routing["routing_enabled"]:
+            post_text, pre_text = _hooks_for(settings, iface)
+        else:
+            post_text, pre_text = [], []
+        new_text = datapath.apply_managed_hooks(new_text, post_text, pre_text)
         _write_preserve(conf, new_text)
-        _apply_syncconf(name, conf)
-        if address_provided:
-            wireguard._run(["ip", "address", "flush", "dev", name])
-            if address:
-                _run_ip(["address", "add", address, "dev", name])
-        if mtu_provided:
-            link_args = ["link", "set", "dev", name] + (["mtu", str(mtu)] if mtu else []) + ["up"]
-            _run_ip(link_args)
-        if not _verify(name):
-            raise AgentError("internal_error", "wg verify failed after update")
+        _write_sidecar(settings, name, routing)
+        if _kernel_present(name):
+            _apply_syncconf(name, conf)
+            if address_provided:
+                wireguard._run(["ip", "address", "flush", "dev", name])
+                if address:
+                    _run_ip(["address", "add", address, "dev", name])
+            if mtu_provided:
+                link_args = ["link", "set", "dev", name] + (["mtu", str(mtu)] if mtu else []) + ["up"]
+                _run_ip(link_args)
+            if not _verify(name):
+                raise AgentError("internal_error", "wg verify failed after update")
+        else:
+            if parse_wg(conf.read_text(encoding="utf-8")).find_interface() is None:
+                raise AgentError("internal_error", "wg config read-back failed after update")
+        if routing["routing_enabled"] or was_routing:
+            datapath_summary = _apply_datapath(settings)
+        if routing["boot_persistent"]:
+            boot_applied = _enable_boot_persistence(settings, name)
+        else:
+            _disable_boot_persistence(settings, name)
     except Exception:
         restore(backup_path, conf)
+        if original_sidecar is None:
+            sidecar_path.unlink(missing_ok=True)
+        else:
+            write_atomic(sidecar_path, original_sidecar, mode=0o600)
+        if base_sidecar.get("boot_persistent", True):
+            _enable_boot_persistence(settings, name)
+        else:
+            _disable_boot_persistence(settings, name)
         try:
-            _apply_syncconf(name, conf)  # restore runtime (wg) from backed-up config
-            _restore_kernel_address_mtu(name, original_text)  # restore kernel Address/MTU
+            if _kernel_present(name):
+                _apply_syncconf(name, conf)  # restore runtime (wg) from backed-up config
+                _restore_kernel_address_mtu(name, original_text)  # restore kernel Address/MTU
         except Exception:
             pass
         backup_path.unlink(missing_ok=True)
@@ -455,6 +583,12 @@ def _interface_update_inner(settings: object, params: dict) -> dict:
         "private_key_status": "present",
         "listen_port": listen_port if listen_port is not None else _read_listen_port(conf),
         "updated": True,
+        "routing_enabled": routing["routing_enabled"],
+        "nat6": routing["nat6"],
+        "boot_persistent": routing["boot_persistent"],
+        "boot_persistent_applied": boot_applied,
+        "routes": routing["routes"],
+        "egress": datapath_summary["egress"] if datapath_summary else None,
     }
 
 
@@ -511,22 +645,92 @@ def _interface_delete_inner(settings: object, params: dict) -> dict:
     conf = conf_path(settings, name)
     if not conf.exists():
         raise AgentError("not_found", f"interface {name} not found")
+    sidecar_path = _sidecar_path(settings, name)
+    original_sidecar = sidecar_path.read_text(encoding="utf-8") if sidecar_path.exists() else None
+    was_routing = bool(_read_sidecar(settings, name).get("routing_enabled", False))
+    was_present = _kernel_present(name)
     backup_path = backup(conf)
     # Safe delete: no `wg-quick down` (runs config hooks/shell + hardcodes /etc/wireguard). Use ip link del.
     try:
-        result = wireguard._run(["ip", "link", "del", name])
-        if result is None or result.returncode != 0:
-            raise AgentError("internal_error", "ip link del failed")
-        conf.unlink(missing_ok=True)
-        if not _verify_link_removed(name):
-            raise AgentError("internal_error", "interface still present after delete")
+        if was_present:
+            result = wireguard._run(["ip", "link", "del", name])
+            if result is None or result.returncode != 0:
+                raise AgentError("internal_error", "ip link del failed")
+            conf.unlink(missing_ok=True)
+            if not _verify_link_removed(name):
+                raise AgentError("internal_error", "interface still present after delete")
+        else:
+            conf.unlink(missing_ok=True)
+        sidecar_path.unlink(missing_ok=True)
+        _disable_boot_persistence(settings, name)
+        if was_routing:
+            _apply_datapath(settings)
     except Exception:
         restore(backup_path, conf)
-        _reapply_original(conf)  # restore runtime from backed-up config
+        if original_sidecar is None:
+            sidecar_path.unlink(missing_ok=True)
+        else:
+            write_atomic(sidecar_path, original_sidecar, mode=0o600)
+        if was_present:
+            _reapply_original(conf)  # restore runtime from backed-up config
         backup_path.unlink(missing_ok=True)
         raise
     backup_path.unlink(missing_ok=True)
-    return {"interface_id": name, "name": name, "deleted": True}
+    return {"interface_id": name, "name": name, "deleted": True, "routing_enabled": was_routing}
+
+
+def _interface_start_inner(settings: object, params: dict) -> dict:
+    name = validate_interface_name(params.get("interface_id") or params.get("name"))
+    conf = conf_path(settings, name)
+    if not conf.exists():
+        raise AgentError("not_found", f"interface {name} not found")
+    section = parse_wg(conf.read_text(encoding="utf-8")).find_interface()
+    if section is None:
+        raise AgentError("not_found", f"interface {name} not found")
+    if not _kernel_present(name):
+        _run_ip(["link", "add", "dev", name, "type", "wireguard"])
+    _apply_syncconf(name, conf)
+    raw_address = section.get("Address") or ""
+    for part in [p.strip() for p in raw_address.split(",") if p.strip()]:
+        _run_ip(["address", "add", part, "dev", name])
+    mtu = section.get("MTU")
+    link_args = ["link", "set", "dev", name]
+    if mtu:
+        link_args += ["mtu", mtu]
+    link_args.append("up")
+    _run_ip(link_args)
+    if not _verify(name):
+        raise AgentError("internal_error", "wg verify failed after start")
+    summary = _apply_datapath(settings) if _read_sidecar(settings, name).get("routing_enabled") else None
+    return {
+        "interface_id": name,
+        "name": name,
+        "state": "up",
+        "started": True,
+        "egress": summary["egress"] if summary else None,
+    }
+
+
+def _interface_stop_inner(settings: object, params: dict) -> dict:
+    name = validate_interface_name(params.get("interface_id") or params.get("name"))
+    conf = conf_path(settings, name)
+    if not conf.exists():
+        raise AgentError("not_found", f"interface {name} not found")
+    if _kernel_present(name):
+        _run_ip(["link", "set", "dev", name, "down"])
+    return {"interface_id": name, "name": name, "state": "down", "stopped": True}
+
+
+def interface_start(settings: object, params: dict) -> dict:
+    name = validate_interface_name(params.get("interface_id") or params.get("name"))
+    with _iface_lock(name):
+        return _interface_start_inner(settings, params)
+
+
+def interface_stop(settings: object, params: dict) -> dict:
+    name = validate_interface_name(params.get("interface_id") or params.get("name"))
+    with _iface_lock(name):
+        return _interface_stop_inner(settings, params)
 
 
 def _verify_link_removed(name: str) -> bool:
@@ -570,9 +774,7 @@ def _peer_create_inner(settings: object, params: dict) -> dict:
     try:
         cfg.add_peer(peer)
         _write_preserve(conf, cfg.render())
-        _apply_syncconf(conf.stem, conf)
-        if not _verify(conf.stem):
-            raise AgentError("internal_error", "wg verify failed after peer create")
+        _apply_peer_change(conf.stem, conf)
     except Exception:
         try:
             restore(backup_path, conf)
@@ -625,9 +827,7 @@ def _peer_update_inner(settings: object, params: dict) -> dict:
     try:
         cfg.update_peer(peer_id, **fields)
         _write_preserve(conf, cfg.render())
-        _apply_syncconf(conf.stem, conf)
-        if not _verify(conf.stem):
-            raise AgentError("internal_error", "wg verify failed after peer update")
+        _apply_peer_change(conf.stem, conf)
     except Exception:
         try:
             restore(backup_path, conf)
@@ -659,9 +859,7 @@ def _peer_delete_inner(settings: object, params: dict) -> dict:
     try:
         cfg.remove_peer(peer_id)
         _write_preserve(conf, cfg.render())
-        _apply_syncconf(conf.stem, conf)
-        if not _verify(conf.stem):
-            raise AgentError("internal_error", "wg verify failed after peer delete")
+        _apply_peer_change(conf.stem, conf)
     except Exception:
         try:
             restore(backup_path, conf)

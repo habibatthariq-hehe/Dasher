@@ -106,6 +106,10 @@ def dispatch(settings: AgentSettings, request: AgentRequest) -> dict[str, object
         return wirerouter_crud.interface_update(settings, parameters)
     if operation == "wirerouter.interface.delete":
         return wirerouter_crud.interface_delete(settings, parameters)
+    if operation == "wirerouter.interface.start":
+        return wirerouter_crud.interface_start(settings, parameters)
+    if operation == "wirerouter.interface.stop":
+        return wirerouter_crud.interface_stop(settings, parameters)
     if operation == "wirerouter.peer.create":
         return wirerouter_crud.peer_create(settings, parameters)
     if operation == "wirerouter.peer.update":

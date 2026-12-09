@@ -22,9 +22,10 @@ Restart=on-failure
 RestartSec=5s
 
 # Hardening: the agent needs root to write service configs but not extra capabilities.
+# ProtectKernelTunables is intentionally omitted: the agent must apply
+# forwarding sysctls (net.ipv4.ip_forward) for WireRouter routing.
 ProtectSystem=strict
 ProtectHome=true
-ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
 RestrictAddressFamilies=AF_UNIX AF_NETLINK
@@ -32,7 +33,7 @@ RestrictNamespaces=true
 LockPersonality=true
 MemoryDenyWriteExecute=true
 PrivateTmp=true
-ReadWritePaths=-/etc/kea -/etc/dhcp -/etc/bind -/etc/wireguard /var/lib/dasher-manager /var/log/dasher-manager -/run/dasher-manager
+ReadWritePaths=-/etc/kea -/etc/dhcp -/etc/bind -/etc/wireguard -/etc/sysctl.d -/etc/systemd/system /var/lib/dasher-manager /var/log/dasher-manager -/run/dasher-manager
 ReadOnlyPaths=/usr/lib/dasher-manager /etc/dasher-manager
 UMask=0007
 

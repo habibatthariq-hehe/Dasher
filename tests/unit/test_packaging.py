@@ -54,6 +54,14 @@ class PackagingTest(unittest.TestCase):
         for directory in ("/etc/kea", "/etc/dhcp", "/etc/bind", "/run/dasher-manager"):
             self.assertIn(f"-{directory}", paths)
 
+    def test_agent_unit_allows_datapath_writes(self):
+        # The agent must write sysctls to apply forwarding at runtime; kernel
+        # tunables protection would make /proc/sys read-only in its namespace.
+        agent = (ROOT / "packaging" / "systemd" / "dasher-agent.service").read_text()
+        self.assertNotIn("ProtectKernelTunables=true", agent)
+        self.assertIn("-/etc/sysctl.d", agent)
+        self.assertIn("-/etc/systemd/system", agent)
+
     def test_agent_runtime_directory_recreated_on_boot(self):
         # /run is tmpfs: postinst-created /run/dasher-manager vanishes on reboot,
         # which made namespace setup fail with 226/NAMESPACE. RuntimeDirectory

@@ -61,6 +61,8 @@ ALLOWED_OPERATIONS = frozenset({
     "wirerouter.interface.create",
     "wirerouter.interface.update",
     "wirerouter.interface.delete",
+    "wirerouter.interface.start",
+    "wirerouter.interface.stop",
     "wirerouter.peer.create",
     "wirerouter.peer.update",
     "wirerouter.peer.delete",
