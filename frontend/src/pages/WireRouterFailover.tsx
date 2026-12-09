@@ -20,7 +20,7 @@ export default function WireRouterFailoverPage() {
     <div className="space-y-6">
       <header>
         <h1 className="text-2xl font-semibold text-white">Multi-Core & Failover</h1>
-        <p className="mt-1 text-sm text-slate-400">Core membership, failover policy, and recovery state.</p>
+        <p className="mt-1 text-sm text-slate-400">Core membership, failover policy, and recovery state. Dasher currently manages this single server only; multi-core failover is not implemented.</p>
       </header>
 
       <div className="grid gap-4 sm:grid-cols-2">

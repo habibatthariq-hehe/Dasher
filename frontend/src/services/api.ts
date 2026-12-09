@@ -42,8 +42,12 @@ import type {
   WireRouterTunnel,
   WireRouterConfigRevision,
   WireRouterStatus,
+  WireRouterClientProfileCreate,
+  WireRouterClientProfileResult,
   WireRouterInterfaceCreate,
   WireRouterInterfaceUpdate,
+  WireRouterSettings,
+  WireRouterSettingsUpdate,
   WireRouterPeerCreate,
   WireRouterPeerUpdate,
 } from '../types';
@@ -272,6 +276,19 @@ export const api = {
     request<{ interface_id: string; deleted: boolean }>(`/wirerouter/interfaces/${encodeURIComponent(interfaceId)}`, {
       method: 'DELETE',
     }),
+  startWireRouterInterface: (interfaceId: string) =>
+    request<{ interface_id: string; state: string; started: boolean }>(`/wirerouter/interfaces/${encodeURIComponent(interfaceId)}/start`, {
+      method: 'POST',
+    }),
+  stopWireRouterInterface: (interfaceId: string) =>
+    request<{ interface_id: string; state: string; stopped: boolean }>(`/wirerouter/interfaces/${encodeURIComponent(interfaceId)}/stop`, {
+      method: 'POST',
+    }),
+  wirerouterSettings: () => request<WireRouterSettings>('/wirerouter/settings'),
+  updateWireRouterSettings: (data: WireRouterSettingsUpdate) =>
+    request<WireRouterSettings>('/wirerouter/settings', { method: 'PATCH', body: JSON.stringify(data) }),
+  createWireRouterClientProfile: (data: WireRouterClientProfileCreate) =>
+    request<WireRouterClientProfileResult>('/wirerouter/client-profiles', { method: 'POST', body: JSON.stringify(data) }),
   createWireRouterPeer: (interfaceId: string, data: WireRouterPeerCreate) =>
     request<WireRouterPeer>(`/wirerouter/interfaces/${encodeURIComponent(interfaceId)}/peers`, {
       method: 'POST',

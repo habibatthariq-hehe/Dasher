@@ -230,10 +230,22 @@ def _disk_configs(settings: object) -> dict[str, dict]:
             except (TypeError, ValueError):
                 return 0
 
+        sidecar: dict = {}
+        try:
+            loaded = json.loads((directory / f"{path.stem}.dasher.json").read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                sidecar = loaded
+        except (OSError, ValueError):
+            sidecar = {}
+        sidecar_routes = sidecar.get("routes") if isinstance(sidecar.get("routes"), list) else []
         configs[path.stem] = {
             "address": section.get("Address"),
             "listen_port": _int_or_zero(section.get("ListenPort")),
             "mtu": _int_or_zero(section.get("MTU")),
+            "routing_enabled": bool(sidecar.get("routing_enabled", False)),
+            "nat6": bool(sidecar.get("nat6", False)),
+            "boot_persistent": bool(sidecar.get("boot_persistent", True)),
+            "routes": [r for r in sidecar_routes if isinstance(r, str)],
             "private_key": section.get("PrivateKey") or "",
             "peers": [
                 {
@@ -286,11 +298,13 @@ def snapshot(settings: AgentSettings) -> dict:
     core_id = hostname
     cpu_percent, memory_percent = _resource_usage() if available else (None, None)
 
+    egress_ip_value = _egress_ip() if available else None
     interfaces = []
     for item in raw_interfaces:
         name = item["name"]
         link = link_data.get(name, {})
         peers = [peer for peer in raw_peers if peer["interface"] == name]
+        disk_entry = disk_configs.get(name, {})
         interfaces.append({
             "interface_id": name,
             "name": name,
@@ -304,6 +318,11 @@ def snapshot(settings: AgentSettings) -> dict:
             "peer_count": len(peers),
             "rx_bytes": sum(peer["rx_bytes"] for peer in peers),
             "tx_bytes": sum(peer["tx_bytes"] for peer in peers),
+            "routing_enabled": bool(disk_entry.get("routing_enabled", False)),
+            "nat6": bool(disk_entry.get("nat6", False)),
+            "boot_persistent": bool(disk_entry.get("boot_persistent", True)),
+            "routes": list(disk_entry.get("routes", [])),
+            "egress_ip": egress_ip_value,
         })
 
     tunnels = []
@@ -371,6 +390,11 @@ def snapshot(settings: AgentSettings) -> dict:
                 "peer_count": len(entry["peers"]),
                 "rx_bytes": 0,
                 "tx_bytes": 0,
+                "routing_enabled": entry["routing_enabled"],
+                "nat6": entry["nat6"],
+                "boot_persistent": entry["boot_persistent"],
+                "routes": entry["routes"],
+                "egress_ip": egress_ip_value,
             })
 
     union_interface_names = [item["name"] for item in raw_interfaces] + [
@@ -509,7 +533,7 @@ def snapshot(settings: AgentSettings) -> dict:
     return {
         "available": available,
         "reason": reason,
-        "egress_ip": _egress_ip() if available else None,
+        "egress_ip": egress_ip_value,
         "cores": cores,
         "interfaces": interfaces,
         "tunnels": tunnels,

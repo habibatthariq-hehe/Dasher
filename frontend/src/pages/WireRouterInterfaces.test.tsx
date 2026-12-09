@@ -10,6 +10,8 @@ vi.mock('../services/api', () => ({
     createWireRouterInterface: vi.fn(),
     updateWireRouterInterface: vi.fn(),
     deleteWireRouterInterface: vi.fn(),
+    startWireRouterInterface: vi.fn(),
+    stopWireRouterInterface: vi.fn(),
   },
 }));
 
@@ -60,6 +62,26 @@ describe('WireRouterInterfaces CRUD', () => {
     renderPage();
     fireEvent.click(await screen.findByText('Delete'));
     await waitFor(() => expect(api.deleteWireRouterInterface).toHaveBeenCalledWith('wg0'));
+  });
+
+  it('stop interface', async () => {
+    vi.mocked(api.stopWireRouterInterface).mockResolvedValue({ interface_id: 'wg0', state: 'down' } as never);
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop' }));
+    await waitFor(() => expect(api.stopWireRouterInterface).toHaveBeenCalledWith('wg0'));
+  });
+
+  it('create with routing enabled and managed routes', async () => {
+    vi.mocked(api.createWireRouterInterface).mockResolvedValue(iface as never);
+    renderPage();
+    fireEvent.click(await screen.findByText('Create interface'));
+    fireEvent.change(screen.getByLabelText('Interface name'), { target: { value: 'wg9' } });
+    fireEvent.click(screen.getByLabelText(/Enable routing/));
+    fireEvent.change(screen.getByLabelText(/Managed routes/), { target: { value: '192.168.30.0/24' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(api.createWireRouterInterface).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'wg9', routing_enabled: true, routes: ['192.168.30.0/24'],
+    })));
   });
 
   it('Viewer cannot manage', async () => {

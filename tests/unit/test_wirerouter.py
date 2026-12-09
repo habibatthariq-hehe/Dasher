@@ -296,6 +296,10 @@ class WireRouterDiskUnionTest(unittest.TestCase):
                 "AllowedIPs = 10.9.0.2/32\n"
                 "PersistentKeepalive = 25\n"
             )
+            (wg_dir / "wg0.dasher.json").write_text(json.dumps({
+                "routing_enabled": True, "nat6": False, "boot_persistent": True,
+                "routes": ["192.168.30.0/24"],
+            }))
             settings = SimpleNamespace(wireguard_dir=str(wg_dir))
             with patch.object(wireguard, "_run", side_effect=fake_run):
                 snap = wireguard.snapshot(settings)
@@ -307,6 +311,10 @@ class WireRouterDiskUnionTest(unittest.TestCase):
         self.assertEqual(by_name["wg1"]["address"], "10.9.0.1/24")
         self.assertEqual(by_name["wg1"]["listen_port"], 51821)
         self.assertEqual(by_name["wg1"]["mtu"], 1420)
+        self.assertTrue(by_name["wg0"]["routing_enabled"])
+        self.assertEqual(by_name["wg0"]["routes"], ["192.168.30.0/24"])
+        self.assertFalse(by_name["wg1"]["routing_enabled"])
+        self.assertEqual(by_name["wg1"]["routes"], [])
 
         peers_by_id = {p["peer_id"]: p for p in snap["peers"]}
         self.assertEqual(peers_by_id[phone_pub]["name"], "phone")

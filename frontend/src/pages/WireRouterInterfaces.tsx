@@ -16,7 +16,9 @@ export default function WireRouterInterfacesPage() {
 
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<WireRouterInterface | null>(null);
-  const [form, setForm] = useState({ name: '', listen_port: '51820', address: '', mtu: '' });
+  const emptyForm = { name: '', listen_port: '51820', address: '', mtu: '', routing_enabled: false, nat6: false, boot_persistent: true, routes: '' };
+  const [form, setForm] = useState(emptyForm);
+  const parseRoutes = (value: string) => value.split(/[,\n]/).map((r) => r.trim()).filter(Boolean);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -30,8 +32,12 @@ export default function WireRouterInterfacesPage() {
       listen_port: Number.isFinite(Number(form.listen_port)) && form.listen_port.trim() !== '' ? Number(form.listen_port) : 51820,
       ...(form.address.trim() ? { address: form.address.trim() } : {}),
       ...(form.mtu.trim() ? { mtu: Number(form.mtu) } : {}),
+      routing_enabled: form.routing_enabled,
+      nat6: form.nat6,
+      boot_persistent: form.boot_persistent,
+      routes: parseRoutes(form.routes),
     }),
-    onSuccess: () => { onDone(`Created interface ${form.name.trim()}`); setForm({ name: '', listen_port: '51820', address: '', mtu: '' }); },
+    onSuccess: () => { onDone(`Created interface ${form.name.trim()}`); setForm(emptyForm); },
     onError: onFail,
   });
 
@@ -42,6 +48,10 @@ export default function WireRouterInterfacesPage() {
         listen_port: form.listen_port.trim() !== '' && Number.isFinite(Number(form.listen_port)) ? Number(form.listen_port) : editing.listen_port,
         address: form.address.trim() ? form.address.trim() : null,
         mtu: form.mtu.trim() && Number.isFinite(Number(form.mtu)) ? Number(form.mtu) : null,
+        routing_enabled: form.routing_enabled,
+        nat6: form.nat6,
+        boot_persistent: form.boot_persistent,
+        routes: parseRoutes(form.routes),
       });
     },
     onSuccess: (_d, _v, _c) => onDone(`Saved changes to ${editing?.name ?? 'interface'}`),
@@ -54,6 +64,18 @@ export default function WireRouterInterfacesPage() {
     onError: onFail,
   });
 
+  const startMut = useMutation({
+    mutationFn: (id: string) => api.startWireRouterInterface(id),
+    onSuccess: (_d, id) => onDone(`Started interface ${id}`),
+    onError: onFail,
+  });
+
+  const stopMut = useMutation({
+    mutationFn: (id: string) => api.stopWireRouterInterface(id),
+    onSuccess: (_d, id) => onDone(`Stopped interface ${id}`),
+    onError: onFail,
+  });
+
   if (isPending) return <WRLoadingState label="Loading interfaces…" />;
   if (error instanceof Error) return <WRErrorState message={error.message} />;
 
@@ -62,7 +84,11 @@ export default function WireRouterInterfacesPage() {
   const startEdit = (iface: WireRouterInterface) => {
     setEditing(iface);
     setShowCreate(false);
-    setForm({ name: iface.name, listen_port: String(iface.listen_port), address: iface.address ?? '', mtu: iface.mtu ? String(iface.mtu) : '' });
+    setForm({
+      name: iface.name, listen_port: String(iface.listen_port), address: iface.address ?? '', mtu: iface.mtu ? String(iface.mtu) : '',
+      routing_enabled: iface.routing_enabled ?? false, nat6: iface.nat6 ?? false,
+      boot_persistent: iface.boot_persistent ?? true, routes: (iface.routes ?? []).join(', '),
+    });
     setActionError(null); setNotice(null);
   };
 
@@ -77,7 +103,7 @@ export default function WireRouterInterfacesPage() {
           <button
             type="button"
             className="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-500"
-            onClick={() => { setShowCreate((v) => !v); setEditing(null); setForm({ name: '', listen_port: '51820', address: '', mtu: '' }); setActionError(null); setNotice(null); }}
+            onClick={() => { setShowCreate((v) => !v); setEditing(null); setForm(emptyForm); setActionError(null); setNotice(null); }}
           >
             Create interface
           </button>
@@ -113,6 +139,26 @@ export default function WireRouterInterfacesPage() {
               MTU
               <input aria-label="MTU" type="number" className="mt-1 w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100"
                 value={form.mtu} onChange={(e) => setForm((f) => ({ ...f, mtu: e.target.value }))} placeholder="1420" />
+            </label>
+            <label className="flex items-center gap-2 text-sm text-slate-300">
+              <input type="checkbox" checked={form.routing_enabled}
+                onChange={(e) => setForm((f) => ({ ...f, routing_enabled: e.target.checked }))} />
+              Enable routing (forwarding and NAT)
+            </label>
+            <label className="flex items-center gap-2 text-sm text-slate-300">
+              <input type="checkbox" checked={form.nat6}
+                onChange={(e) => setForm((f) => ({ ...f, nat6: e.target.checked }))} />
+              NAT IPv6 (masquerade)
+            </label>
+            <label className="flex items-center gap-2 text-sm text-slate-300">
+              <input type="checkbox" checked={form.boot_persistent}
+                onChange={(e) => setForm((f) => ({ ...f, boot_persistent: e.target.checked }))} />
+              Start on boot
+            </label>
+            <label className="text-sm text-slate-300">
+              Managed routes (comma separated CIDRs)
+              <input aria-label="Managed routes" className="mt-1 w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100"
+                value={form.routes} onChange={(e) => setForm((f) => ({ ...f, routes: e.target.value }))} placeholder="192.168.30.0/24" />
             </label>
             <div className="sm:col-span-2 flex gap-2">
               <button type="submit" className="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-500">
@@ -153,6 +199,11 @@ export default function WireRouterInterfacesPage() {
                   {canManage && (
                     <td className="py-2 pr-4">
                       <div className="flex gap-2">
+                        {iface.state === 'up' ? (
+                          <button type="button" className="text-indigo-300 hover:underline" onClick={() => stopMut.mutate(iface.interface_id)}>Stop</button>
+                        ) : (
+                          <button type="button" className="text-indigo-300 hover:underline" onClick={() => startMut.mutate(iface.interface_id)}>Start</button>
+                        )}
                         <button type="button" className="text-indigo-300 hover:underline" onClick={() => startEdit(iface)}>Edit</button>
                         <button type="button" className="text-rose-300 hover:underline"
                           onClick={() => { if (window.confirm(`Delete interface ${iface.name}? This removes WireGuard config.`)) deleteMut.mutate(iface.interface_id); }}>

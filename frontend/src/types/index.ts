@@ -363,6 +363,11 @@ export interface WireRouterInterface {
   peer_count: number;
   rx_bytes: number;
   tx_bytes: number;
+  routing_enabled?: boolean;
+  nat6?: boolean;
+  boot_persistent?: boolean;
+  routes?: string[];
+  egress_ip?: string | null;
   created_at?: string;
 }
 
@@ -403,6 +408,7 @@ export interface WireRouterRoute {
   metric: number;
   state: 'active' | 'inactive' | 'backup';
   is_primary: boolean;
+  managed?: boolean;
 }
 
 export interface WireRouterTopology {
@@ -484,12 +490,56 @@ export interface WireRouterInterfaceCreate {
   listen_port?: number;
   address?: string | null;
   mtu?: number | null;
+  routing_enabled?: boolean;
+  nat6?: boolean;
+  boot_persistent?: boolean;
+  routes?: string[];
 }
 
 export interface WireRouterInterfaceUpdate {
   listen_port?: number;
   address?: string | null;
   mtu?: number | null;
+  routing_enabled?: boolean;
+  nat6?: boolean;
+  boot_persistent?: boolean;
+  routes?: string[];
+}
+
+export interface WireRouterSettings {
+  endpoint: string | null;
+  dns_primary: string | null;
+  dns_secondary: string | null;
+  dns_forwarders: string[];
+}
+
+export interface WireRouterSettingsUpdate {
+  endpoint?: string | null;
+  dns_primary?: string | null;
+  dns_secondary?: string | null;
+  dns_forwarders?: string[];
+}
+
+export interface WireRouterClientProfileCreate {
+  interface_id: string;
+  name: string;
+  mode: 'split' | 'full';
+  split_networks?: string[];
+  exclusions?: string[];
+  behind_nat?: boolean;
+  endpoint?: string | null;
+  dns_primary?: string | null;
+  dns_secondary?: string | null;
+  mtu?: number | null;
+}
+
+export interface WireRouterClientProfileResult {
+  peer_public_key: string;
+  tunnel_addresses: string[];
+  client_config: string;
+  mode: string;
+  interface_id?: string;
+  name?: string;
 }
 
 export interface WireRouterPeerCreate {
