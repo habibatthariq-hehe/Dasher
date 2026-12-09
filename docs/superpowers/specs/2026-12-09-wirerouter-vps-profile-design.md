@@ -24,8 +24,9 @@ Success means: on a fresh Debian 12/13 VPS with `wireguard-tools`, `iproute2`, a
 ### G1. Boot persistence and interface lifecycle (phase 1, simple but crucial)
 
 - Creating an interface through Dasher also enables `wg-quick@<interface>.service` by creating the standard `multi-user.target.wants` symlink, unless the caller opts out (`boot_persistent: false`). Deleting the interface removes the symlink. The agent unit gains `-​/etc/systemd/system` in `ReadWritePaths` for exactly this.
-- New agent operations `wirerouter.interface.start` and `wirerouter.interface.stop` run fixed-argv `wg-quick up|down <validated-name>`. Boot-persistent interfaces are applied with a `wg-quick down`/`up` cycle instead of bare `syncconf`, so service state, `PostUp` execution, and kernel state stay coherent. Non-persistent interfaces keep the current `syncconf` path. Trade-off accepted: a brief carrier bounce on update for persistent interfaces, in exchange for boot survival and hook execution.
-- Rollback of a failed persistent apply restores the backup config and brings the interface back up with `wg-quick up`.
+- Runtime apply keeps the current proven path (`ip link` plus `wg syncconf` plus address/MTU restore in `wirerouter_crud.py`); it is not switched to `wg-quick up/down` cycles. At boot, `wg-quick@` creates the interface from the same config file and executes the rendered `PostUp` lines. Documented edge: manually starting `wg-quick@<iface>` while Dasher already raised the interface will fail with "already exists"; operators use the Dasher start/stop toggle instead.
+- New agent operations `wirerouter.interface.start` and `wirerouter.interface.stop` run fixed-argv `ip link set dev <validated-name> up|down`. Stopping also flushes that interface's Dasher NAT table rules via the G2 machinery; starting re-applies routes and datapath state.
+- Rollback of a failed apply restores the backup config and re-applies it with the existing syncconf restore path, unchanged.
 
 ### G2. Forwarding, NAT, and kill-switch (phase 1)
 
@@ -110,6 +111,21 @@ Each phase ends with the full test suite green and a VM end-to-end pass before t
 ## 8. Known VPS blockers outside this design
 
 Documented for the owner's follow-up list, intentionally not solved here: HTTPS termination and trusted-proxy handling for the management UI on a public IP (including the current unconditional `X-Forwarded-Proto` trust), host firewall rules for ports 8000 and the WireGuard listen port, off-host backup of `/etc/wireguard` and the database, unattended security updates, and monitoring/alerting for tunnel health. The post-implementation report will list these as the remaining deployment blockers.
+
+## Builder-check decisions (2026-12-09, added after review)
+
+Resolved before planning, recorded here so the plan argues from settled points:
+
+1. **Datapath execution model:** `ProtectKernelTunables=true` is removed from `dasher-agent.service` (the unit gains `-​/etc/sysctl.d` and `-​/etc/systemd/system` in `ReadWritePaths`); all other hardening stays. The agent applies forwarding/NAT/routes with fixed-argv `sysctl`/`nft`/`ip` at apply time; the same commands are rendered as `PostUp`/`PreDown` lines for `wg-quick` at boot. The persisted nft ruleset lives at `<wireguard_dir>/dasher-wg.nft` (from `DASHER_WIREGUARD_DIR`), generated globally (see 4), so boot hooks reference a file that survives reboot.
+2. **Snapshot union:** snapshot unions on-disk `/etc/wireguard/*.conf` configs with live kernel interfaces, so stopped interfaces remain visible, startable, editable, and deletable. Any `.conf` in the WireGuard directory is Dasher-manageable; ownership of hook lines follows decision 10 in the builder list (marker `# dasher-wg` suffix).
+3. **Routing opt-in:** forwarding/NAT/kill-switch generation is opt-in per interface via `routing_enabled` (default false), plus `nat6` (default false) and `boot_persistent` (default true) fields on interface create/update. Legacy interfaces are unchanged until routing is enabled.
+4. **Global nft model:** one generator renders the global `dasher_wg` ruleset from all routing-enabled interfaces (client subnets from interface address networks and peer `AllowedIPs`); egress is resolved at generation time from the default route. Any interface/peer/routing mutation regenerates and reloads the whole file; each interface `PostUp` reloads the same file idempotently (`nft delete table ... || true` rendered only inside the agent-generated hook text that `wg-quick` executes, never agent-executed shell).
+5. **State transitions:** runtime apply stays `syncconf`-based (see G1 amendment). Mutations to a stopped interface update the config only and skip kernel apply, verifying by read-back parse. Start/stop are idempotent (`ip link set up/down` succeeds in either state). `boot_persistent` and `routing_enabled` are toggleable on update, including for pre-existing interfaces.
+6. **Address model:** one `address` field, upgraded to accept a comma-separated dual-stack list (`10.8.0.1/24, fd00::1/64`), validated per element. Profile allocation assigns a `/32`, a `/128`, or both. IPv6 is forward-only unless `nat6` is enabled.
+7. **Endpoint/DNS settings:** dedicated `GET/PATCH /wirerouter/settings` (Administrator + Operator, audited), stored in the existing settings table under `wirerouter.*` keys, separate from the Administrator-only global `/settings`. Precedence: per-profile override, then global settings, then detected egress IP (new snapshot field). Client DNS (`dns_primary`, `dns_secondary`) and BIND9 forwarders (`dns_forwarders`) are separate settings (see 9).
+8. **Rollback:** transient failure rollback only, matching existing WireRouter CRUD. Durable rollback of successful changes is out of scope; successful changes are reversed by editing/deleting through the same APIs. The success criterion in section 1 is read with this meaning.
+9. **Private DNS phase 3:** client DNS settings point clients at this server; BIND9 forwarders are a separate list applied by a new agent operation that manages a marked block in BIND9's options file through the existing backup/apply/reload machinery, refusing a forwarder equal to the server's own addresses.
+10. **Hook ownership:** generated hook lines carry a `# dasher-wg` trailing comment marker. Rendering strips only marked lines, preserves unmarked operator hooks, and appends the managed block after them. Apply-then-remove with routing on returns the config to its previous bytes (covered by unit test).
 
 ## 9. Non-goals
 
