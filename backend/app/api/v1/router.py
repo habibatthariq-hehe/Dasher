@@ -407,9 +407,9 @@ async def create_subnet(
     parameters = data.model_dump(exclude_none=True)
     if parameters["family"] not in (4, 6):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="family must be 4 or 6")
-    parameters["pool"] = parameters.get("pool") or await _agent_call(
+    parameters["pool"] = parameters.get("pool") or (await _agent_call(
         "dhcp.kea.calculate", {"subnet": data.subnet}, user, request, db, "dhcp.subnet.calculate"
-    )["suggested_pool"]
+    ))["suggested_pool"]
     result = await _agent_call("dhcp.kea.subnet.create", parameters, user, request, db, "dhcp.subnet.create")
     return {"created": True, **result}
 
@@ -558,9 +558,9 @@ async def preview_subnet(
     user: User = Depends(require_roles("Administrator", "Operator")),
 ):
     parameters = data.model_dump(exclude_none=True)
-    parameters["pool"] = parameters.get("pool") or await _agent_call(
+    parameters["pool"] = parameters.get("pool") or (await _agent_call(
         "dhcp.kea.calculate", {"subnet": data.subnet}, user, request, db, "dhcp.preview.calculate"
-    )["suggested_pool"]
+    ))["suggested_pool"]
     return await _agent_call("dhcp.kea.subnet.preview", parameters, user, request, db, "dhcp.preview")
 
 
@@ -611,9 +611,9 @@ async def apply(
         return {"applied": True, **result}
 
     parameters = data.model_dump(exclude_none=True)
-    parameters["pool"] = parameters.get("pool") or await _agent_call(
+    parameters["pool"] = parameters.get("pool") or (await _agent_call(
         "dhcp.kea.calculate", {"subnet": data.subnet}, user, request, db, "dhcp.apply.calculate"
-    )["suggested_pool"]
+    ))["suggested_pool"]
     result = await _agent_call("dhcp.kea.subnet.create", parameters, user, request, db, "dhcp.apply")
     return {"applied": True, **result}
 
@@ -650,9 +650,9 @@ async def isc_preview(
     user: User = Depends(require_roles("Administrator", "Operator")),
 ):
     parameters = data.model_dump(exclude_none=True)
-    parameters["pool"] = parameters.get("pool") or await _agent_call(
+    parameters["pool"] = parameters.get("pool") or (await _agent_call(
         "dhcp.isc.calculate", {"subnet": data.subnet, "family": data.family}, user, request, db, "dhcp.isc.calculate"
-    )["suggested_pool"]
+    ))["suggested_pool"]
     result = await _agent_call("dhcp.isc.subnet.preview", parameters, user, request, db, "dhcp.isc.preview")
     return {**result, "end_of_life": True, "warning": "ISC DHCP is end-of-life. Migrate to Kea DHCP."}
 
