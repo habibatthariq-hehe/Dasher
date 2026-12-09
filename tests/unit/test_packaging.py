@@ -51,8 +51,15 @@ class PackagingTest(unittest.TestCase):
     def test_optional_readwrite_paths_tolerate_missing_dirs(self):
         agent = (ROOT / "packaging" / "systemd" / "dasher-agent.service").read_text()
         paths = next(line for line in agent.splitlines() if line.startswith("ReadWritePaths="))
-        for directory in ("/etc/kea", "/etc/dhcp", "/etc/bind"):
+        for directory in ("/etc/kea", "/etc/dhcp", "/etc/bind", "/run/dasher-manager"):
             self.assertIn(f"-{directory}", paths)
+
+    def test_agent_runtime_directory_recreated_on_boot(self):
+        # /run is tmpfs: postinst-created /run/dasher-manager vanishes on reboot,
+        # which made namespace setup fail with 226/NAMESPACE. RuntimeDirectory
+        # lets systemd recreate it at every start.
+        agent = (ROOT / "packaging" / "systemd" / "dasher-agent.service").read_text()
+        self.assertIn("RuntimeDirectory=dasher-manager", agent)
 
     def test_staged_tree_layout(self):
         with tempfile.TemporaryDirectory() as tmp:

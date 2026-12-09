@@ -17,6 +17,7 @@ Environment=DASHER_AGENT_LOG=/var/log/dasher-manager/agent.log
 Environment=DASHER_BACKEND_UID=dasher
 Environment=DASHER_BACKEND_GID=dasher
 ExecStart=/usr/lib/dasher-manager/venv/bin/python -m backend.app.agent.main
+RuntimeDirectory=dasher-manager
 Restart=on-failure
 RestartSec=5s
 
@@ -31,7 +32,7 @@ RestrictNamespaces=true
 LockPersonality=true
 MemoryDenyWriteExecute=true
 PrivateTmp=true
-ReadWritePaths=-/etc/kea -/etc/dhcp -/etc/bind -/etc/wireguard /var/lib/dasher-manager /var/log/dasher-manager /run/dasher-manager
+ReadWritePaths=-/etc/kea -/etc/dhcp -/etc/bind -/etc/wireguard /var/lib/dasher-manager /var/log/dasher-manager -/run/dasher-manager
 ReadOnlyPaths=/usr/lib/dasher-manager /etc/dasher-manager
 UMask=0007
 
