@@ -624,6 +624,78 @@ class WireRouterApiCrudTest(unittest.TestCase):
             r = self.client.post("/api/v1/wirerouter/interfaces", json={"name": "wg0"})  # no CSRF header
         self.assertEqual(r.status_code, 403)
 
+    def test_start_stop_interface(self):
+        import backend.app.api.v1.wirerouter as wr
+        with _patch.object(wr, "call_agent", return_value={"interface_id": "wg0", "state": "up", "started": True}) as m:
+            r = self.client.post("/api/v1/wirerouter/interfaces/wg0/start", headers=self._hdr())
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(m.call_args.args[0], "wirerouter.interface.start")
+        with _patch.object(wr, "call_agent", return_value={"interface_id": "wg0", "state": "down", "stopped": True}) as m:
+            r = self.client.post("/api/v1/wirerouter/interfaces/wg0/stop", headers=self._hdr())
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(m.call_args.args[0], "wirerouter.interface.stop")
+
+    def test_settings_roundtrip_and_role_gate(self):
+        r = self.client.patch("/api/v1/wirerouter/settings", json={
+            "endpoint": "203.0.113.10:51820", "dns_primary": "10.8.0.1", "dns_forwarders": ["1.1.1.1"],
+        }, headers=self._hdr())
+        self.assertEqual(r.status_code, 200, r.text)
+        got = self.client.get("/api/v1/wirerouter/settings")
+        self.assertEqual(got.status_code, 200, got.text)
+        body = got.json()
+        self.assertEqual(body["endpoint"], "203.0.113.10:51820")
+        self.assertEqual(body["dns_primary"], "10.8.0.1")
+        self.assertEqual(body["dns_forwarders"], ["1.1.1.1"])
+        self.client.post("/api/v1/auth/users?role=Viewer", json={"username": "wview", "password": "ViewerPass123"},
+                         headers={"X-CSRF-Token": self._csrf()})
+        viewer = TestClient(app)
+        viewer.post("/api/v1/auth/login", json={"username": "wview", "password": "ViewerPass123"})
+        self.assertEqual(viewer.get("/api/v1/wirerouter/settings").status_code, 403)
+
+    def test_client_profile_resolves_settings_and_audit_has_no_secret(self):
+        import backend.app.api.v1.wirerouter as wr
+        from backend.app.core.database import SessionLocal
+        from backend.app.models import AuditLog
+
+        self.client.patch("/api/v1/wirerouter/settings", json={
+            "endpoint": "203.0.113.10:51820", "dns_primary": "10.8.0.1", "dns_secondary": "1.1.1.1",
+        }, headers=self._hdr())
+        profile = {
+            "peer_public_key": KEY_B,
+            "tunnel_addresses": ["10.8.0.2/32"],
+            "client_config": "[Interface]\nPrivateKey = CLIENTSECRETKEY\nAddress = 10.8.0.2/32\n",
+            "mode": "full",
+        }
+        with _patch.object(wr, "call_agent", return_value=profile) as m:
+            r = self.client.post("/api/v1/wirerouter/client-profiles", json={
+                "interface_id": "wg0", "name": "phone", "mode": "full",
+            }, headers=self._hdr())
+        self.assertEqual(r.status_code, 201, r.text)
+        self.assertEqual(r.headers.get("cache-control"), "no-store")
+        self.assertEqual(m.call_args.args[0], "wirerouter.client_profile.create")
+        params = m.call_args.args[1]
+        self.assertEqual(params["endpoint"], "203.0.113.10:51820")
+        self.assertEqual(params["dns_servers"], ["10.8.0.1", "1.1.1.1"])
+        self.assertEqual(params["persistent_keepalive"], 25)
+        db = SessionLocal()
+        try:
+            rows = db.query(AuditLog).filter(AuditLog.action == "wirerouter.client_profile.create").all()
+            self.assertTrue(rows)
+            blob = json.dumps([{"a": row.action, "r": row.resource, "res": row.result} for row in rows])
+            self.assertNotIn("CLIENTSECRETKEY", blob)
+        finally:
+            db.close()
+        # per-request override wins over stored settings
+        with _patch.object(wr, "call_agent", return_value=profile) as m:
+            r = self.client.post("/api/v1/wirerouter/client-profiles", json={
+                "interface_id": "wg0", "name": "phone", "mode": "split",
+                "split_networks": ["192.168.7.0/24"], "endpoint": "198.51.100.9:51820", "behind_nat": False,
+            }, headers=self._hdr())
+        self.assertEqual(r.status_code, 201, r.text)
+        params = m.call_args.args[1]
+        self.assertEqual(params["endpoint"], "198.51.100.9:51820")
+        self.assertNotIn("persistent_keepalive", params)
+
     def test_readonly_gets_still_work(self):
         import backend.app.api.v1.wirerouter as wr
         with _patch.object(wr, "call_agent", return_value=_snapshot_result(

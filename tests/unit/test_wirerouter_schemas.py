@@ -76,3 +76,40 @@ class PublicKeyImmutableTest(unittest.TestCase):
     def test_interface_update_rejects_name_422(self):
         with self.assertRaises(ValidationError):
             WireRouterInterfaceUpdate(name="wg1")  # type: ignore[call-arg]
+
+
+class WireRouterRoutingSchemaTest(unittest.TestCase):
+    def test_interface_routing_fields_and_route_validation(self):
+        from backend.app.schemas.wirerouter import WireRouterInterfaceCreate, WireRouterInterfaceUpdate
+
+        obj = WireRouterInterfaceCreate(
+            name="wg0", address="10.8.0.1/24, fd00:8::1/64",
+            routing_enabled=True, nat6=True, boot_persistent=False,
+            routes=["192.168.30.0/24"],
+        )
+        self.assertTrue(obj.routing_enabled)
+        self.assertEqual(obj.routes, ["192.168.30.0/24"])
+        with self.assertRaises(ValidationError):
+            WireRouterInterfaceCreate(name="wg0", routes=["not-a-cidr"])
+        with self.assertRaises(ValidationError):
+            WireRouterInterfaceUpdate(routes=["not-a-cidr"])
+        upd = WireRouterInterfaceUpdate(routing_enabled=False)
+        self.assertEqual(upd.model_dump(exclude_unset=True), {"routing_enabled": False})
+
+    def test_client_profile_and_settings_schemas(self):
+        from backend.app.schemas.wirerouter import ClientProfileCreate, WireRouterSettingsUpdate
+
+        obj = ClientProfileCreate(interface_id="wg0", name="phone", mode="full")
+        self.assertEqual(obj.mode, "full")
+        with self.assertRaises(ValidationError):
+            ClientProfileCreate(interface_id="wg0", name="phone", mode="disabled")  # type: ignore[arg-type]
+        with self.assertRaises(ValidationError):
+            ClientProfileCreate(interface_id="wg0", name="bad#name", mode="split")
+        with self.assertRaises(ValidationError):
+            ClientProfileCreate(interface_id="wg0", name="phone", mode="split", split_networks=["nope"])
+        settings = WireRouterSettingsUpdate(endpoint="203.0.113.10:51820", dns_primary="10.8.0.1", dns_forwarders=["1.1.1.1"])
+        self.assertEqual(settings.dns_forwarders, ["1.1.1.1"])
+        with self.assertRaises(ValidationError):
+            WireRouterSettingsUpdate(dns_primary="not-an-ip")
+        with self.assertRaises(ValidationError):
+            WireRouterSettingsUpdate(dns_forwarders=["999.1.1.1"])

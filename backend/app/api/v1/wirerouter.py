@@ -2,15 +2,18 @@ import asyncio
 import socket
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session as ORMSession
 
 from ...core.database import get_db
-from ...models import AuditLog, User
+from ...models import AuditLog, SettingsRecord, User
 from ...schemas import (
+    ClientProfileCreate,
     WireRouterInterfaceCreate,
     WireRouterInterfaceUpdate,
     WireRouterPeerCreate,
     WireRouterPeerUpdate,
+    WireRouterSettingsUpdate,
 )
 from ...security import record_audit, require_roles
 from ...services.agent_client import AgentError, call_agent
@@ -230,6 +233,34 @@ async def delete_interface(
     )
 
 
+@router.post("/interfaces/{interface_id}/start")
+async def start_interface(
+    interface_id: str,
+    request: Request,
+    db: ORMSession = Depends(get_db),
+    user: User = Depends(_ADMIN_OP),
+):
+    resource = f"{_core()}:interface:{interface_id}"
+    return await _agent_mutation(
+        "wirerouter.interface.start", {"interface_id": interface_id}, user, request, db,
+        "wirerouter.interface.start", resource,
+    )
+
+
+@router.post("/interfaces/{interface_id}/stop")
+async def stop_interface(
+    interface_id: str,
+    request: Request,
+    db: ORMSession = Depends(get_db),
+    user: User = Depends(_ADMIN_OP),
+):
+    resource = f"{_core()}:interface:{interface_id}"
+    return await _agent_mutation(
+        "wirerouter.interface.stop", {"interface_id": interface_id}, user, request, db,
+        "wirerouter.interface.stop", resource,
+    )
+
+
 # ---- peers ----
 @router.post("/interfaces/{interface_id}/peers", status_code=_CREATE_STATUS)
 async def create_peer_for_interface(
@@ -288,3 +319,96 @@ async def delete_peer(
     resource = f"{_core()}:peer:{peer_id}"
     params = {"interface_id": interface_id, "peer_id": peer_id}
     return await _agent_mutation("wirerouter.peer.delete", params, user, request, db, "wirerouter.peer.delete", resource)
+
+
+# ---- settings and client profiles ----
+_WR_SETTING_DEFAULTS = {
+    "endpoint": None,
+    "dns_primary": None,
+    "dns_secondary": None,
+    "dns_forwarders": [],
+}
+
+
+def _wr_settings(db: ORMSession) -> dict:
+    values = dict(_WR_SETTING_DEFAULTS)
+    keys = [f"wirerouter.{key}" for key in _WR_SETTING_DEFAULTS]
+    for record in db.query(SettingsRecord).filter(SettingsRecord.key.in_(keys)).all():
+        values[record.key.removeprefix("wirerouter.")] = record.value
+    return values
+
+
+@router.get("/settings")
+async def get_wirerouter_settings(
+    db: ORMSession = Depends(get_db),
+    user: User = Depends(_ADMIN_OP),
+):
+    return _wr_settings(db)
+
+
+@router.patch("/settings")
+async def update_wirerouter_settings(
+    data: WireRouterSettingsUpdate,
+    request: Request,
+    db: ORMSession = Depends(get_db),
+    user: User = Depends(_ADMIN_OP),
+):
+    for key, value in data.model_dump(exclude_unset=True).items():
+        record_key = f"wirerouter.{key}"
+        record = db.query(SettingsRecord).filter(SettingsRecord.key == record_key).first()
+        if value is None:
+            if record is not None:
+                db.delete(record)
+            continue
+        if record is None:
+            db.add(SettingsRecord(key=record_key, value=value))
+        else:
+            record.value = value
+    db.commit()
+    record_audit(db, "wirerouter.settings.update", f"{_core()}:settings", "success", request, user.id)
+    return _wr_settings(db)
+
+
+@router.post("/client-profiles", status_code=_CREATE_STATUS)
+async def create_client_profile(
+    data: ClientProfileCreate,
+    request: Request,
+    db: ORMSession = Depends(get_db),
+    user: User = Depends(_ADMIN_OP),
+):
+    settings = _wr_settings(db)
+    endpoint = data.endpoint or settings["endpoint"]
+    if not endpoint:
+        try:
+            snapshot = await _snapshot(user=user)
+            egress_ip = snapshot.get("egress_ip") if isinstance(snapshot, dict) else None
+        except HTTPException:
+            egress_ip = None
+        if egress_ip:
+            endpoint = f"{egress_ip}:51820"
+    dns_servers = [
+        server for server in (
+            data.dns_primary or settings["dns_primary"],
+            data.dns_secondary or settings["dns_secondary"],
+        ) if server
+    ]
+    params = {
+        "interface_id": data.interface_id,
+        "name": data.name,
+        "mode": data.mode,
+        "split_networks": data.split_networks,
+        "exclusions": data.exclusions,
+        "dns_servers": dns_servers,
+    }
+    if endpoint:
+        params["endpoint"] = endpoint
+    if data.mtu is not None:
+        params["mtu"] = data.mtu
+    if data.behind_nat:
+        params["persistent_keepalive"] = 25
+    resource = f"{_core()}:client-profile:{data.name}"
+    result = await _agent_mutation(
+        "wirerouter.client_profile.create", params, user, request, db,
+        "wirerouter.client_profile.create", resource,
+    )
+    return JSONResponse(status_code=_CREATE_STATUS, content=result, headers={"Cache-Control": "no-store"})

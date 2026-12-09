@@ -12,10 +12,12 @@ from .auth import (
 from .dns import Candidate, RecordCreate, RecordUpdate, ZoneApply, ZoneCreate, ZoneUpdate
 from .subnet import ReservationCreate, SubnetApply, SubnetCalculateParams, SubnetCandidate, SubnetCreate, SubnetUpdate
 from .wirerouter import (
+    ClientProfileCreate,
     WireRouterInterfaceCreate,
     WireRouterInterfaceUpdate,
     WireRouterPeerCreate,
     WireRouterPeerUpdate,
+    WireRouterSettingsUpdate,
 )
 
 __all__ = [
@@ -24,4 +26,5 @@ __all__ = [
     "SubnetCreate", "SubnetUpdate", "SubnetApply", "SubnetCandidate", "ReservationCreate", "SubnetCalculateParams",
     "ZoneCreate", "ZoneUpdate", "RecordCreate", "RecordUpdate", "Candidate", "ZoneApply",
     "WireRouterInterfaceCreate", "WireRouterInterfaceUpdate", "WireRouterPeerCreate", "WireRouterPeerUpdate",
+    "WireRouterSettingsUpdate", "ClientProfileCreate",
 ]
