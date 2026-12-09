@@ -83,7 +83,7 @@ These are enhancements beyond the current MVP commitment, ordered by suggested p
 ### P3 — Platform extensions (from the spec's future list)
 - nftables firewall manager, NAT/port forwarding, VLAN management.
 - Multi-server agent architecture, network topology visualization, notification system, plugin SDK.
-- WireRouter backend API — read-only slice **implemented** (`9243ee6`: `wirerouter.snapshot` + 13 `GET /wirerouter/*`; frontend no longer stubs). **Basic WireGuard-native CRUD** (Approach A: interfaces + peers, real persisted + applied safely, Admin+Operator read+write, no secrets, `wirerouter.*` history, safe rollback, 422/404/409/502) **implemented** (merged `master`, `4e02809`): `docs/superpowers/specs/2026-12-05-wirerouter-crud-design.md`, `docs/superpowers/plans/2026-12-05-wirerouter-crud.md`. Full tunnel / private DNS / multi-core failover / route & core CRUD remain future.
+- WireRouter backend API — read-only slice **implemented** (`9243ee6`: `wirerouter.snapshot` + 13 `GET /wirerouter/*`; frontend no longer stubs). **Basic WireGuard-native CRUD** (Approach A: interfaces + peers, real persisted + applied safely, Admin+Operator read+write, no secrets, `wirerouter.*` history, safe rollback, 422/404/409/502) **implemented** (merged `master`, `4e02809`): `docs/superpowers/specs/2026-12-05-wirerouter-crud-design.md`, `docs/superpowers/plans/2026-12-05-wirerouter-crud.md`. Single-VPS routing profile **implemented and VM-verified** (2026-12-09): boot persistence, forwarding/NAT, managed routes, full/split client profiles, Private DNS + BIND9 forwarders (`docs/superpowers/specs/2026-12-09-wirerouter-vps-profile-design.md`). Multi-core failover remains future (needs multi-server architecture).
 - Each extension must preserve the agent boundary and adapter model established in v1.0.
 
 ## 5. Suggested execution order
@@ -125,8 +125,9 @@ Rationale: ship a distributable package first, then close the gap between the ma
 2. HTTPS `DASHER_REQUIRE_HTTPS`+`DASHER_COOKIE_SECURE` + reverse proxy + `DASHER_TRUSTED_PROXY`. 
 3. firewall + VPN. 
 4. Kea/BIND9 + `systemd`. 
-5. WireRouter #4. 
+5. WireRouter multi-core failover (single-VPS profile implemented and VM-verified 2026-12-09: boot persistence, forwarding/NAT, kill-switch forward isolation, managed routes, full/split client profiles, Private DNS+BIND9 forwarders; spec `docs/superpowers/specs/2026-12-09-wirerouter-vps-profile-design.md`). Remaining: multi-server agents, inter-core probing, route preference switching. 
 6. sync remainder. 
+9. VPS public-IP hardening: HTTPS reverse proxy with trusted-proxy handling (today `X-Forwarded-Proto` is trusted unconditionally; bind backend to loopback behind the proxy until fixed), host/cloud firewall for 8000 and WG listen port, off-host backup of `/etc/wireguard` + DB, unattended security updates, tunnel health alerting. 
 7. SQLite FKs + ops. 
 8. frontend click-through. 
 9. secrets rotate. 

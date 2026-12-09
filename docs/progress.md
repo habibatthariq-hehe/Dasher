@@ -312,3 +312,39 @@ See `docs/RUNNING_ON_DEBIAN.md` for the complete walkthrough.
 
 ### Remaining
 - see `docs/REMAINING_WORK_PLAN.md`. 
+
+## Post-MVP - WireRouter single-VPS routing profile (Option A) + dasher-admin CLI + dependency fix
+
+Spec: `docs/superpowers/specs/2026-12-09-wirerouter-vps-profile-design.md`. Plan: `docs/superpowers/plans/2026-12-09-wirerouter-vps-profile.md`.
+
+### Also landed in this session (before the VPS profile)
+- DHCP suggested-pool `await` precedence bug (4 sites in `backend/app/api/v1/router.py`) fixed with regression tests (`tests/unit/test_dhcp_no_pool.py`).
+- Agent `226/NAMESPACE` restart loop after reboot fixed: `RuntimeDirectory=dasher-manager` plus optional `-/run/dasher-manager` in `dasher-agent.service`, with packaging regression tests. Proven by rebooting both VMs.
+- Terminal CLI `scripts/dasher_admin.py` (installed as `/usr/bin/dasher-admin`): create-user, reset-password/change-password (revokes sessions, audited), list-users, set-role. Login page prints the reset hint; protected routes redirect straight to `/bootstrap` on first run. Installed CLI runs with the packaged venv interpreter.
+- `react-router-dom` upgraded 6.30.6 to 7.18.7; `npm audit` clean (4 Dependabot advisories GHSA-x8j4-g9rr-8j87, GHSA-wrjc-x8rr-h8h6, GHSA-7m2v-44vx-v55w, GHSA-337j-9hxr-rhxg resolved).
+
+### VPS profile implemented
+- Datapath generator (`wirerouter_datapath.py`): global `dasher_wg` nft ruleset (forward policy drop, masquerade per routing interface), sysctl drop-in rendering, marked `# dasher-wg` PostUp/PreDown lines preserving operator hooks.
+- Agent: opt-in `routing_enabled`/`nat6`/`boot_persistent`/`routes` interface fields with `<name>.dasher.json` sidecar, `wg-quick@` boot symlink management, `interface.start|stop`, stopped-interface config-only peer mutations, global datapath apply (`sysctl -w`, validated `nft -f`, `ip route`) with failure preserving the previous ruleset. Agent unit: `ProtectKernelTunables` removed (documented trade-off, forwarding sysctls require it), `-​/etc/sysctl.d` and `-​/etc/systemd/system` added to ReadWritePaths.
+- Snapshot unions on-disk `/etc/wireguard/*.conf` with live kernel state (stopped interfaces visible/editable, peer names from `# name=` comments, managed-route flags, `egress_ip`).
+- Client profiles: `wirerouter.client_profile.create` allocates tunnel addresses (dual-stack comma addresses supported), full/split mode presets with exclusions, one-time client config response (client private key never persisted or audited; server keys never leave the agent).
+- Private DNS: dedicated `GET/PATCH /wirerouter/settings` (endpoint, client DNS, forwarders separate from client DNS); `dns.bind9.forwarders.set` manages a marked block in BIND9 options with backup, checkconf validation and reload; forwarders pointing at local addresses are refused.
+- Package `Depends` now includes `procps`, `iproute2`, `nftables`, `wireguard-tools`. Install with `apt install ./dasher-manager_0.1.0_amd64.deb` so dependencies resolve (`dpkg -i` alone leaves the package unpacked-not-configured when they are missing).
+- Frontend: real Full Tunnel (endpoint/DNS settings, client profile create/download/copy), Private DNS (settings + forwarders), Routing (managed route add/delete), Interfaces (routing/boot toggles, start/stop) pages. Failover/Cores stay honest single-core status.
+
+### VM verification (Debian 13 `.52` e2e, Debian 12 `.153` install/reboot)
+- Fresh `.deb` built on Debian 13 VM and installed on both. API e2e on `.52`: settings+forwarders 200, routing interface create 201 with boot symlink, client profile full mode 201 (tunnel `10.8.0.2/32`, keepalive 25, endpoint/DNS applied), managed route in snapshot.
+- Live datapath on `.52`: `net.ipv4.ip_forward=1`, `nftables` table `inet dasher_wg` loaded with masquerade out of the detected egress, managed route present, `wg-quick strip` parses the issued client config.
+- Reboot `.52`: `wg-quick@wg0` active, forwarding/NAT/route restored by boot hooks (journal shows the generated PostUp lines), services healthy.
+- Cleanup on `.52`: interface deleted via API, forwarders cleared; configs, symlink, nft table, route, sysctl forwarding, and BIND9 forwarder block all removed; services active.
+- Not claimed: real client traffic through the tunnel from a third host (datapath state verified, packet forwarding not driven by an external client), multi-core failover (not implemented), HTTPS/public-IP exposure (see Remaining).
+
+### Whole-branch review fix pass
+- Independent review of `0b22825..bb6a20f` found 3 Critical (start duplicate-address, dual-stack argv token, stopped-routing route apply 502), 8 Important (datapath rollback, peer-subnet masquerade, rollback resurrection, global lock, routes-without-routing silence, BIND9 reload/settings window, start rollback, integration test gaps), and minors. All Critical/Important fixed RED-to-GREEN with new tests (dual-stack argv split, start flush-before-add, stopped routing update, two-interface datapath regeneration, operator-hook survival through update, allocation subnet overlap, exhaustion as 409 conflict); minors with user impact also fixed (tolerant IPv6 sysctl, IPv6 snapshot routes with `/32` managed normalization, `boot_persistent_applied` visibility, profile endpoint 502 propagation, frontend download/copy/save guards). Deferred minor: byte-for-byte config round-trip through the existing renderer (functional preservation holds).
+- Final counts: `make test` 273 OK, `make lint` clean, `make test-frontend` 33 OK, `make build` OK, `make deb-verify` 11 OK. Rebuilt `.deb` installed on both VMs after the fix pass (see final report for hashes); the `.52` routing e2e (create, profile, datapath, reboot persistence, cleanup) passed on the pre-fix-pass build and the fix pass is covered by the new unit/API tests plus the redeployed build smoke checks.
+
+### Remaining VPS blockers
+- HTTPS termination plus trusted-proxy handling: `X-Forwarded-Proto` is trusted unconditionally today, so the backend port must only be reachable by the reverse proxy (bind backend to loopback behind a proxy) until trusted-proxy support lands.
+- Host/cloud firewall rules for ports 8000 and the WireGuard listen port, off-host backup of `/etc/wireguard` and the database, unattended security updates, tunnel health alerting.
+- Test admin accounts created on the VMs during verification (`vmtest`); rotate/remove them.
+
