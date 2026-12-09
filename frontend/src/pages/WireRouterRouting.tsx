@@ -35,12 +35,14 @@ export default function WireRouterRoutingPage() {
   });
 
   const ifaceOptions = interfacesQuery.data?.interfaces ?? [];
+  const routingOptions = ifaceOptions.filter((i) => i.routing_enabled);
   const routesFor = (interfaceId: string) =>
     ifaceOptions.find((i) => i.interface_id === interfaceId)?.routes ?? [];
+  const normRoute = (d: string) => d.replace(/\/(32|128)$/, '');
 
   const addRoute = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const target = routeInterface || ifaceOptions[0]?.interface_id;
+    const target = routeInterface || routingOptions[0]?.interface_id;
     const dest = destination.trim();
     if (!target || !dest) return;
     updateRoutesMut.mutate({ interfaceId: target, routes: [...routesFor(target), dest] });
@@ -67,9 +69,9 @@ export default function WireRouterRoutingPage() {
             <label className="text-sm text-slate-300">
               Interface
               <select aria-label="Route interface" className="mt-1 w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100"
-                value={routeInterface || ifaceOptions[0]?.interface_id || ''}
+                value={routeInterface || routingOptions[0]?.interface_id || ''}
                 onChange={(e) => setRouteInterface(e.target.value)}>
-                {ifaceOptions.map((iface) => (<option key={iface.interface_id} value={iface.interface_id}>{iface.name}</option>))}
+                {routingOptions.map((iface) => (<option key={iface.interface_id} value={iface.interface_id}>{iface.name}</option>))}
               </select>
             </label>
             <label className="text-sm text-slate-300">
@@ -123,7 +125,7 @@ export default function WireRouterRoutingPage() {
                             aria-label={`Delete managed route ${route.destination}`}
                             onClick={() => updateRoutesMut.mutate({
                               interfaceId: route.interface,
-                              routes: routesFor(route.interface).filter((r) => r !== route.destination),
+                              routes: routesFor(route.interface).filter((r) => normRoute(r) !== normRoute(route.destination)),
                             })}>
                             Delete
                           </button>

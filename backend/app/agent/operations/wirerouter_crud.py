@@ -209,6 +209,9 @@ def _collect_managed_interfaces(settings: object) -> list[dict]:
             "nat6": bool(sidecar.get("nat6", False)),
             "boot_persistent": bool(sidecar.get("boot_persistent", True)),
             "routes": [r for r in routes if isinstance(r, str)],
+            "client_subnets": datapath.client_subnets_for(
+                {"peers": [{"allowed_ips": p.allowed_ips} for p in parsed.peers()]}
+            ),
         })
     return interfaces
 
@@ -238,7 +241,15 @@ def _run_tolerant(argv: list[str]) -> None:
     wireguard._run(argv)
 
 
+_DATAPATH_LOCK = threading.RLock()
+
+
 def _apply_datapath(settings: object) -> dict:
+    with _DATAPATH_LOCK:
+        return _apply_datapath_locked(settings)
+
+
+def _apply_datapath_locked(settings: object) -> dict:
     interfaces = _collect_managed_interfaces(settings)
     routing = [i for i in interfaces if i["routing_enabled"]]
     egress = _default_egress() if routing else None
@@ -266,9 +277,15 @@ def _apply_datapath(settings: object) -> dict:
     sysctl_path = Path(getattr(settings, "sysctl_conf", None) or "/etc/sysctl.d/99-dasher-wirerouter.conf")
     write_atomic(sysctl_path, datapath.render_sysctl_dropin(queue_v4, queue_v6), mode=0o644)
     _run_checked(["sysctl", "-w", f"net.ipv4.ip_forward={1 if queue_v4 else 0}"])
-    _run_checked(["sysctl", "-w", f"net.ipv6.conf.all.forwarding={1 if queue_v6 else 0}"])
+    if queue_v6:
+        _run_checked(["sysctl", "-w", "net.ipv6.conf.all.forwarding=1"])
+    else:
+        # Hosts without IPv6 have no such sysctl key; never fail datapath for it.
+        _run_tolerant(["sysctl", "-w", "net.ipv6.conf.all.forwarding=0"])
 
     for iface in routing:
+        if not _kernel_present(iface["name"]):
+            continue
         for route in iface["routes"]:
             _run_checked(["ip", "route", "replace", route, "dev", iface["name"]])
 
@@ -383,7 +400,21 @@ def _routing_params(params: dict, base: dict | None = None) -> dict:
         if not isinstance(routes, list):
             raise ValueError("routes must be a list of CIDR strings")
         merged["routes"] = [validate_cidr(route, "route") for route in routes]
+    if merged["routes"] and not merged["routing_enabled"]:
+        raise ValueError("routes require routing_enabled to be set on the interface")
     return merged
+
+
+def _add_interface_addresses(interface: str, address: str | None) -> None:
+    if not address:
+        return
+    for part in [p.strip() for p in str(address).split(",") if p.strip()]:
+        _run_ip(["address", "add", part, "dev", interface])
+
+
+def _link_is_up(interface: str) -> bool:
+    result = wireguard._run(["ip", "link", "show", interface])
+    return result is not None and result.returncode == 0 and "state UP" in (result.stdout or "")
 
 
 def _boot_link_path(settings: object, interface: str) -> Path:
@@ -460,8 +491,7 @@ def _interface_create_inner(settings: object, params: dict) -> dict:
         _run_ip(["link", "add", "dev", name, "type", "wireguard"])
         created_link = True
         _apply_syncconf(name, conf)
-        if address:
-            _run_ip(["address", "add", address, "dev", name])
+        _add_interface_addresses(name, address)
         link_args = ["link", "set", "dev", name]
         if mtu:
             link_args += ["mtu", str(mtu)]
@@ -480,6 +510,10 @@ def _interface_create_inner(settings: object, params: dict) -> dict:
         conf.unlink(missing_ok=True)
         _sidecar_path(settings, name).unlink(missing_ok=True)
         _disable_boot_persistence(settings, name)
+        try:
+            _apply_datapath(settings)
+        except Exception:
+            pass
         raise
 
     return {
@@ -540,8 +574,7 @@ def _interface_update_inner(settings: object, params: dict) -> dict:
             _apply_syncconf(name, conf)
             if address_provided:
                 wireguard._run(["ip", "address", "flush", "dev", name])
-                if address:
-                    _run_ip(["address", "add", address, "dev", name])
+                _add_interface_addresses(name, address)
             if mtu_provided:
                 link_args = ["link", "set", "dev", name] + (["mtu", str(mtu)] if mtu else []) + ["up"]
                 _run_ip(link_args)
@@ -572,6 +605,11 @@ def _interface_update_inner(settings: object, params: dict) -> dict:
                 _restore_kernel_address_mtu(name, original_text)  # restore kernel Address/MTU
         except Exception:
             pass
+        if routing["routing_enabled"] or was_routing:
+            try:
+                _apply_datapath(settings)
+            except Exception:
+                pass
         backup_path.unlink(missing_ok=True)
         raise
     backup_path.unlink(missing_ok=True)
@@ -649,6 +687,7 @@ def _interface_delete_inner(settings: object, params: dict) -> dict:
     original_sidecar = sidecar_path.read_text(encoding="utf-8") if sidecar_path.exists() else None
     was_routing = bool(_read_sidecar(settings, name).get("routing_enabled", False))
     was_present = _kernel_present(name)
+    original_text = conf.read_text(encoding="utf-8")
     backup_path = backup(conf)
     # Safe delete: no `wg-quick down` (runs config hooks/shell + hardcodes /etc/wireguard). Use ip link del.
     try:
@@ -672,7 +711,13 @@ def _interface_delete_inner(settings: object, params: dict) -> dict:
         else:
             write_atomic(sidecar_path, original_sidecar, mode=0o600)
         if was_present:
-            _reapply_original(conf)  # restore runtime from backed-up config
+            _reapply_original(conf, restore_runtime=True)  # restore runtime from backed-up config
+            _restore_kernel_address_mtu(name, original_text)
+        if was_routing:
+            try:
+                _apply_datapath(settings)
+            except Exception:
+                pass
         backup_path.unlink(missing_ok=True)
         raise
     backup_path.unlink(missing_ok=True)
@@ -687,21 +732,31 @@ def _interface_start_inner(settings: object, params: dict) -> dict:
     section = parse_wg(conf.read_text(encoding="utf-8")).find_interface()
     if section is None:
         raise AgentError("not_found", f"interface {name} not found")
-    if not _kernel_present(name):
-        _run_ip(["link", "add", "dev", name, "type", "wireguard"])
-    _apply_syncconf(name, conf)
-    raw_address = section.get("Address") or ""
-    for part in [p.strip() for p in raw_address.split(",") if p.strip()]:
-        _run_ip(["address", "add", part, "dev", name])
-    mtu = section.get("MTU")
-    link_args = ["link", "set", "dev", name]
-    if mtu:
-        link_args += ["mtu", mtu]
-    link_args.append("up")
-    _run_ip(link_args)
-    if not _verify(name):
-        raise AgentError("internal_error", "wg verify failed after start")
-    summary = _apply_datapath(settings) if _read_sidecar(settings, name).get("routing_enabled") else None
+    was_present = _kernel_present(name)
+    was_up = _link_is_up(name) if was_present else False
+    try:
+        if not was_present:
+            _run_ip(["link", "add", "dev", name, "type", "wireguard"])
+        _apply_syncconf(name, conf)
+        wireguard._run(["ip", "address", "flush", "dev", name])
+        _add_interface_addresses(name, section.get("Address"))
+        mtu = section.get("MTU")
+        link_args = ["link", "set", "dev", name]
+        if mtu:
+            link_args += ["mtu", mtu]
+        link_args.append("up")
+        _run_ip(link_args)
+        if not _verify(name):
+            raise AgentError("internal_error", "wg verify failed after start")
+        summary = _apply_datapath(settings) if _read_sidecar(settings, name).get("routing_enabled") else None
+    except Exception:
+        try:
+            _apply_datapath(settings)
+        except Exception:
+            pass
+        if not was_up:
+            wireguard._run(["ip", "link", "set", "dev", name, "down"])
+        raise
     return {
         "interface_id": name,
         "name": name,
@@ -885,6 +940,18 @@ def _allocate_tunnel_addresses(cfg, address: str | None) -> list[str]:
                 used.add(int(ipaddress.ip_interface(allowed).ip))
             except ValueError:
                 continue
+    peer_networks: list = []
+    for peer in cfg.peers():
+        for allowed in peer.allowed_ips or []:
+            try:
+                peer_networks.append(ipaddress.ip_network(allowed, strict=False))
+            except ValueError:
+                continue
+
+    def _in_peer_subnet(candidate: int, family: int) -> bool:
+        ip = ipaddress.ip_address(candidate)
+        return any(net.version == family and ip in net for net in peer_networks)
+
     allocated: list[str] = []
     seen_families: set[int] = set()
     for network in networks:
@@ -894,10 +961,10 @@ def _allocate_tunnel_addresses(cfg, address: str | None) -> list[str]:
         seen_families.add(family)
         host = int(network.network_address) + 1
         broadcast = int(network.broadcast_address)
-        while host in used and host < broadcast:
+        while host < broadcast and (host in used or _in_peer_subnet(host, family)):
             host += 1
         if host >= broadcast:
-            raise ValueError("no free tunnel address in interface subnet")
+            raise AgentError("conflict", "no free tunnel address in interface subnet")
         used.add(host)
         allocated.append(f"{ipaddress.ip_address(host)}/{network.max_prefixlen}")
     return allocated
@@ -1030,15 +1097,22 @@ def _restore_kernel_address_mtu(name: str, original_text: str) -> None:
     orig_mtu = section.get("MTU")
     wireguard._run(["ip", "address", "flush", "dev", name])
     if orig_addr:
-        wireguard._run(["ip", "address", "add", orig_addr, "dev", name])
+        for part in [p.strip() for p in str(orig_addr).split(",") if p.strip()]:
+            wireguard._run(["ip", "address", "add", part, "dev", name])
     link = ["ip", "link", "set", "dev", name]
     if orig_mtu:
         link += ["mtu", orig_mtu]
     link.append("up")
     wireguard._run(link)
 
-def _reapply_original(conf: Path) -> None:
+def _reapply_original(conf: Path, restore_runtime: bool | None = None) -> None:
     name = conf.stem
+    if restore_runtime is None:
+        # Peer/profile rollback on a stopped interface must not resurrect it;
+        # only re-apply when the kernel interface is actually present now.
+        restore_runtime = _kernel_present(name)
+    if not restore_runtime:
+        return
     result = wireguard._run(["wg-quick", "strip", str(conf)])
     if result is None or result.returncode != 0:
         return

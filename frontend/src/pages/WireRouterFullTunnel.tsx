@@ -106,7 +106,17 @@ export default function WireRouterFullTunnelPage() {
     anchor.href = url;
     anchor.download = `${profileName.trim() || 'dasher-client'}.conf`;
     anchor.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const copyConfig = async () => {
+    try {
+      await navigator.clipboard.writeText(clientConfig ?? '');
+      setNotice('Client config copied to clipboard.');
+      setActionError(null);
+    } catch {
+      setActionError('Copy failed in this browser. Use Download client config instead.');
+    }
   };
 
   if (statusQuery.isPending || interfacesQuery.isPending) return <WRLoadingState label="Loading WireGuard status…" />;
@@ -172,7 +182,7 @@ export default function WireRouterFullTunnelPage() {
               <input aria-label="Client DNS secondary" className={inputClass} value={dnsSecondary} onChange={(e) => setDnsSecondary(e.target.value)} placeholder="1.1.1.1" />
             </label>
             <div className="sm:col-span-3">
-              <button type="submit" className="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-500">Save endpoint and DNS</button>
+              <button type="submit" disabled={!settingsQuery.data || settingsMut.isPending} className="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50">Save endpoint and DNS</button>
             </div>
           </form>
         </Card>
@@ -232,7 +242,7 @@ export default function WireRouterFullTunnelPage() {
                   Download client config
                 </button>
                 <button type="button" className="rounded-md border border-slate-700 px-3 py-1.5 text-sm text-slate-300"
-                  onClick={() => { void navigator.clipboard?.writeText(clientConfig); }}>
+                  onClick={() => { void copyConfig(); }}>
                   Copy config
                 </button>
               </div>

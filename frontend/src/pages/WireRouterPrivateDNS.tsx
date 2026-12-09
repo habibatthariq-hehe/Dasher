@@ -117,7 +117,7 @@ export default function WireRouterPrivateDNSPage() {
               <input aria-label="BIND9 forwarders" className={inputClass} value={forwarders} onChange={(e) => setForwarders(e.target.value)} placeholder="1.1.1.1, 8.8.8.8" />
             </label>
             <div className="sm:col-span-2">
-              <button type="submit" disabled={settingsMut.isPending}
+              <button type="submit" disabled={settingsMut.isPending || !settingsQuery.data}
                 className="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50">
                 {settingsMut.isPending ? 'Saving…' : 'Save DNS settings'}
               </button>

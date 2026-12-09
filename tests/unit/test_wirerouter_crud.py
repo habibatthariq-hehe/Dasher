@@ -972,6 +972,140 @@ class InterfaceLifecycleTest(unittest.TestCase):
                     })
             self.assertEqual(conf.read_text(), original)
 
+    def test_dual_stack_create_splits_address_argv(self):
+        with tempfile.TemporaryDirectory() as d:
+            settings = _lifecycle_settings(d)
+            Path(settings.wireguard_dir).mkdir(parents=True)
+            calls = []
+            factory = _lifecycle_run_factory()
+
+            def recording(argv, *a, **k):
+                calls.append(list(argv))
+                return factory(argv, *a, **k)
+
+            with patch.object(wireguard, "_run", side_effect=recording):
+                interface_create(settings, {"name": "wg0", "address": "10.8.0.1/24, fd00:8::1/64"})
+            self.assertIn(["ip", "address", "add", "10.8.0.1/24", "dev", "wg0"], calls)
+            self.assertIn(["ip", "address", "add", "fd00:8::1/64", "dev", "wg0"], calls)
+            self.assertFalse(any("10.8.0.1/24, fd00:8::1/64" in argv for argv in calls))
+
+    def test_start_flushes_addresses_before_readding(self):
+        with tempfile.TemporaryDirectory() as d:
+            settings = _lifecycle_settings(d)
+            Path(settings.wireguard_dir).mkdir(parents=True)
+            (Path(settings.wireguard_dir) / "wg0.conf").write_text(
+                "[Interface]\nPrivateKey = " + KEY_A + "\nAddress = 10.8.0.1/24\n")
+            calls = []
+            factory = _lifecycle_run_factory(kernel_up=True)
+
+            def recording(argv, *a, **k):
+                calls.append(list(argv))
+                return factory(argv, *a, **k)
+
+            with patch.object(wireguard, "_run", side_effect=recording):
+                interface_start(settings, {"interface_id": "wg0"})
+            flush_index = next(i for i, c in enumerate(calls) if c[:3] == ["ip", "address", "flush"])
+            add_index = next(i for i, c in enumerate(calls) if c[:3] == ["ip", "address", "add"])
+            self.assertLess(flush_index, add_index)
+
+    def test_stopped_routing_interface_route_update_succeeds(self):
+        with tempfile.TemporaryDirectory() as d:
+            settings = _lifecycle_settings(d)
+            Path(settings.wireguard_dir).mkdir(parents=True)
+            with patch.object(wireguard, "_run", side_effect=_lifecycle_run_factory()):
+                interface_create(settings, {
+                    "name": "wg0", "address": "10.8.0.1/24", "routing_enabled": True, "routes": [],
+                })
+
+            def stopped_factory(argv, *a, **k):
+                if argv[:2] == ["wg", "show"]:
+                    return _completed(returncode=1, stderr="Unable to access interface")
+                if argv[:3] == ["ip", "route", "replace"]:
+                    return _completed(returncode=1, stderr='Error: Device "wg0" does not exist.')
+                if argv[:3] == ["ip", "route", "show"]:
+                    return _completed(stdout="default via 203.0.113.1 dev eth0 proto dhcp\n")
+                return _lifecycle_run_factory()(argv, *a, **k)
+
+            with patch.object(wireguard, "_run", side_effect=stopped_factory):
+                res = interface_update(settings, {
+                    "interface_id": "wg0", "routes": ["192.168.30.0/24"],
+                })
+            self.assertEqual(res["routes"], ["192.168.30.0/24"])
+            self.assertIn("192.168.30.0/24", (Path(settings.wireguard_dir) / "wg0.conf").read_text())
+
+    def test_delete_one_of_two_routing_interfaces_regenerates_ruleset(self):
+        with tempfile.TemporaryDirectory() as d:
+            settings = _lifecycle_settings(d)
+            Path(settings.wireguard_dir).mkdir(parents=True)
+            with patch.object(wireguard, "_run", side_effect=_lifecycle_run_factory()):
+                interface_create(settings, {"name": "wg0", "address": "10.8.0.1/24", "routing_enabled": True})
+                interface_create(settings, {"name": "wg1", "address": "10.9.0.1/24", "routing_enabled": True})
+                interface_delete(settings, {"interface_id": "wg0"})
+            ruleset = (Path(settings.wireguard_dir) / "dasher-wg.nft").read_text()
+            self.assertIn('iifname "wg1"', ruleset)
+            self.assertNotIn("wg0", ruleset)
+
+    def test_operator_hook_survives_routing_enable_disable_via_update(self):
+        with tempfile.TemporaryDirectory() as d:
+            settings = _lifecycle_settings(d)
+            Path(settings.wireguard_dir).mkdir(parents=True)
+            conf = Path(settings.wireguard_dir) / "wg0.conf"
+            conf.write_text(
+                "[Interface]\nPrivateKey = " + KEY_A + "\nAddress = 10.8.0.1/24\n"
+                "PostUp = /usr/local/bin/operator-hook.sh\n")
+            with patch.object(wireguard, "_run", side_effect=_lifecycle_run_factory()):
+                interface_update(settings, {"interface_id": "wg0", "routing_enabled": True, "routes": ["192.168.30.0/24"]})
+                enabled_text = conf.read_text()
+                interface_update(settings, {"interface_id": "wg0", "routing_enabled": False, "routes": []})
+                disabled_text = conf.read_text()
+            self.assertIn("/usr/local/bin/operator-hook.sh", enabled_text)
+            self.assertIn("# dasher-wg", enabled_text)
+            self.assertIn("/usr/local/bin/operator-hook.sh", disabled_text)
+            self.assertNotIn("# dasher-wg", disabled_text)
+
+    def test_routes_without_routing_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            settings = _lifecycle_settings(d)
+            Path(settings.wireguard_dir).mkdir(parents=True)
+            with patch.object(wireguard, "_run", side_effect=_lifecycle_run_factory()):
+                with self.assertRaises(ValueError):
+                    interface_create(settings, {
+                        "name": "wg0", "address": "10.8.0.1/24", "routes": ["192.168.30.0/24"],
+                    })
+
+    def test_allocation_skips_peer_subnet_and_exhaustion_is_conflict(self):
+        from backend.app.agent.operations.wirerouter_crud import client_profile_create
+
+        key_c = "C" * 43 + "="
+        with tempfile.TemporaryDirectory() as d:
+            settings = _lifecycle_settings(d)
+            Path(settings.wireguard_dir).mkdir(parents=True)
+            conf = Path(settings.wireguard_dir) / "wg0.conf"
+            conf.write_text(
+                "[Interface]\nPrivateKey = " + KEY_A + "\nAddress = 10.8.0.1/24\n"
+                "\n[Peer]\nPublicKey = " + key_c + "\nAllowedIPs = 10.8.0.0/25\n")
+            with patch.object(wireguard, "_run", side_effect=_lifecycle_run_factory()):
+                res = client_profile_create(settings, {
+                    "interface_id": "wg0", "name": "phone", "mode": "split",
+                    "split_networks": ["192.168.7.0/24"], "endpoint": "h:51820",
+                })
+            self.assertEqual(res["tunnel_addresses"], ["10.8.0.128/32"])
+
+        with tempfile.TemporaryDirectory() as d:
+            settings = _lifecycle_settings(d)
+            Path(settings.wireguard_dir).mkdir(parents=True)
+            conf = Path(settings.wireguard_dir) / "wg0.conf"
+            conf.write_text(
+                "[Interface]\nPrivateKey = " + KEY_A + "\nAddress = 10.8.0.1/30\n"
+                "\n[Peer]\nPublicKey = " + key_c + "\nAllowedIPs = 10.8.0.2/32\n")
+            with patch.object(wireguard, "_run", side_effect=_lifecycle_run_factory()):
+                with self.assertRaises(AgentError) as cm:
+                    client_profile_create(settings, {
+                        "interface_id": "wg0", "name": "phone", "mode": "split",
+                        "split_networks": ["192.168.7.0/24"], "endpoint": "h:51820",
+                    })
+            self.assertEqual(cm.exception.code, "conflict")
+
     def test_delete_stopped_routing_interface(self):
         with tempfile.TemporaryDirectory() as d:
             settings = _lifecycle_settings(d)

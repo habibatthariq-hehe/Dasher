@@ -262,6 +262,11 @@ class WireRouterDiskUnionTest(unittest.TestCase):
                 return _completed("DiskPubCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=\n")
             if argv[:3] == ["ip", "route", "get"]:
                 return _completed("1.1.1.1 via 203.0.113.1 dev eth0 src 203.0.113.9 uid 1000\n")
+            if argv[0] == "ip" and "-6" in argv:
+                return _completed(json.dumps([
+                    {"dst": "fd00:99::/64", "dev": "wg0", "metric": 0},
+                    {"dst": "10.9.0.2", "dev": "wg1", "metric": 0},
+                ]))
             if argv[0] == "ip":
                 return _completed(ADDR_SAMPLE if "addr" in argv else routes_with_managed)
             return None
@@ -276,6 +281,7 @@ class WireRouterDiskUnionTest(unittest.TestCase):
                 "ListenPort = 51820\n"
                 "Address = 10.0.0.1/24\n"
                 "PostUp = ip route replace 192.168.30.0/24 dev wg0 # dasher-wg\n"
+                "PostUp = ip route replace fd00:99::/64 dev wg0 # dasher-wg\n"
                 "\n"
                 "# name=phone\n"
                 "[Peer]\n"
@@ -288,6 +294,7 @@ class WireRouterDiskUnionTest(unittest.TestCase):
                 "ListenPort = 51821\n"
                 "Address = 10.9.0.1/24\n"
                 "MTU = 1420\n"
+                "PostUp = ip route replace 10.9.0.2/32 dev wg1 # dasher-wg\n"
                 "\n"
                 "# name=laptop\n"
                 "[Peer]\n"
@@ -327,4 +334,9 @@ class WireRouterDiskUnionTest(unittest.TestCase):
         system_route = next(r for r in snap["routes"] if r["destination"] == "10.0.0.0/24")
         self.assertTrue(managed_route["managed"])
         self.assertFalse(system_route["managed"])
+        v6_route = next(r for r in snap["routes"] if r["destination"] == "fd00:99::/64")
+        self.assertTrue(v6_route["managed"])
+        host_route = next(r for r in snap["routes"] if r["destination"] == "10.9.0.2")
+        self.assertTrue(host_route["managed"])
+        self.assertIn("boot_persistent_applied", by_name["wg1"])
         self.assertEqual(snap["egress_ip"], "203.0.113.9")

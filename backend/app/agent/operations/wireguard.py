@@ -1,3 +1,4 @@
+import ipaddress
 import json
 import os
 import re
@@ -161,14 +162,37 @@ def _ip_address_data() -> dict[str, dict]:
 
 
 def _ip_routes() -> list[dict]:
-    result = _run(["ip", "-j", "route", "show"])
-    if result is None:
-        return []
+    rows: list[dict] = []
+    seen: set[tuple] = set()
+    for argv in (["ip", "-j", "route", "show"], ["ip", "-6", "-j", "route", "show"]):
+        result = _run(argv)
+        if result is None:
+            continue
+        try:
+            parsed = json.loads(result.stdout or "[]")
+        except ValueError:
+            continue
+        for row in parsed if isinstance(parsed, list) else []:
+            if not isinstance(row, dict):
+                continue
+            key = (row.get("dst"), row.get("dev"), row.get("metric"), row.get("via"))
+            if key in seen:
+                continue
+            seen.add(key)
+            rows.append(row)
+    return rows
+
+
+def _norm_dest(destination: str) -> str:
+    if destination == "default":
+        return destination
     try:
-        rows = json.loads(result.stdout or "[]")
+        network = ipaddress.ip_network(destination, strict=False)
     except ValueError:
-        return []
-    return [row for row in rows if isinstance(row, dict)]
+        return destination
+    if network.prefixlen == network.max_prefixlen:
+        return str(network.network_address)
+    return str(network)
 
 
 def _resource_usage() -> tuple[float | None, float | None]:
@@ -258,7 +282,10 @@ def _disk_configs(settings: object) -> dict[str, dict]:
                 for peer in parsed.peers()
                 if peer.public_key
             ],
-            "managed_routes": {(dev, dst) for dst, dev in re.findall(r"ip route replace (\S+) dev (\S+)", text)},
+            "managed_routes": {(dev, _norm_dest(dst)) for dst, dev in re.findall(r"ip route replace (\S+) dev (\S+)", text)},
+            "boot_persistent_applied": (
+                directory.parent / "systemd/system/multi-user.target.wants" / f"wg-quick@{path.stem}.service"
+            ).is_symlink(),
         }
     return configs
 
@@ -321,6 +348,7 @@ def snapshot(settings: AgentSettings) -> dict:
             "routing_enabled": bool(disk_entry.get("routing_enabled", False)),
             "nat6": bool(disk_entry.get("nat6", False)),
             "boot_persistent": bool(disk_entry.get("boot_persistent", True)),
+            "boot_persistent_applied": bool(disk_entry.get("boot_persistent_applied", False)),
             "routes": list(disk_entry.get("routes", [])),
             "egress_ip": egress_ip_value,
         })
@@ -393,6 +421,7 @@ def snapshot(settings: AgentSettings) -> dict:
                 "routing_enabled": entry["routing_enabled"],
                 "nat6": entry["nat6"],
                 "boot_persistent": entry["boot_persistent"],
+                "boot_persistent_applied": entry["boot_persistent_applied"],
                 "routes": entry["routes"],
                 "egress_ip": egress_ip_value,
             })
@@ -445,7 +474,7 @@ def snapshot(settings: AgentSettings) -> dict:
             "metric": metric,
             "state": "active" if link_data.get(device, {}).get("up") else "inactive",
             "is_primary": destination == "default",
-            "managed": (device, destination) in managed_routes,
+            "managed": (device, _norm_dest(destination)) in managed_routes,
         })
 
     cores = []

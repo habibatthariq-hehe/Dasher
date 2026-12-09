@@ -354,6 +354,7 @@ async def update_wirerouter_settings(
     user: User = Depends(_ADMIN_OP),
 ):
     updates = data.model_dump(exclude_unset=True)
+    previous_forwarders = _wr_settings(db)["dns_forwarders"]
     if "dns_forwarders" in updates:
         await _agent_mutation(
             "dns.bind9.forwarders.set",
@@ -371,7 +372,20 @@ async def update_wirerouter_settings(
             db.add(SettingsRecord(key=record_key, value=value))
         else:
             record.value = value
-    db.commit()
+    try:
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        if "dns_forwarders" in updates:
+            try:
+                await _agent_mutation(
+                    "dns.bind9.forwarders.set",
+                    {"forwarders": previous_forwarders or []},
+                    user, request, db, "wirerouter.dns_forwarders.set", f"{_core()}:settings",
+                )
+            except Exception:
+                pass
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="settings save failed") from exc
     record_audit(db, "wirerouter.settings.update", f"{_core()}:settings", "success", request, user.id)
     return _wr_settings(db)
 
@@ -386,11 +400,8 @@ async def create_client_profile(
     settings = _wr_settings(db)
     endpoint = data.endpoint or settings["endpoint"]
     if not endpoint:
-        try:
-            snapshot = await _snapshot(user=user)
-            egress_ip = snapshot.get("egress_ip") if isinstance(snapshot, dict) else None
-        except HTTPException:
-            egress_ip = None
+        snapshot = await _snapshot(user=user)
+        egress_ip = snapshot.get("egress_ip") if isinstance(snapshot, dict) else None
         if egress_ip:
             endpoint = f"{egress_ip}:51820"
     dns_servers = [

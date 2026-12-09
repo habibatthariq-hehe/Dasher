@@ -156,8 +156,8 @@ export default function WireRouterInterfacesPage() {
               Start on boot
             </label>
             <label className="text-sm text-slate-300">
-              Managed routes (comma separated CIDRs)
-              <input aria-label="Managed routes" className="mt-1 w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100"
+              Managed routes (comma separated CIDRs, requires routing above)
+              <input aria-label="Managed routes" disabled={!form.routing_enabled} className="mt-1 w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100 disabled:opacity-50"
                 value={form.routes} onChange={(e) => setForm((f) => ({ ...f, routes: e.target.value }))} placeholder="192.168.30.0/24" />
             </label>
             <div className="sm:col-span-2 flex gap-2">

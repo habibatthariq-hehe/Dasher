@@ -33,8 +33,20 @@ describe('WireRouterRouting managed routes', () => {
         interface_id: 'wg0', name: 'wg0', core_id: 'h', state: 'up', listen_port: 51820, address: '10.8.0.1/24',
         private_key_status: 'present', public_key: null, mtu: 1420, peer_count: 0, rx_bytes: 0, tx_bytes: 0,
         routing_enabled: true, nat6: false, boot_persistent: true, routes: ['192.168.30.0/24'], egress_ip: null,
+      } as never, {
+        interface_id: 'wg2', name: 'wg2', core_id: 'h', state: 'down', listen_port: 51822, address: '10.10.0.1/24',
+        private_key_status: 'present', public_key: null, mtu: 1420, peer_count: 0, rx_bytes: 0, tx_bytes: 0,
+        routing_enabled: false, nat6: false, boot_persistent: true, routes: [], egress_ip: null,
       } as never],
     });
+  });
+
+  it('offers only routing-enabled interfaces in the route form', async () => {
+    renderPage();
+    const select = await screen.findByLabelText('Route interface');
+    const optionLabels = Array.from(select.querySelectorAll('option')).map((o) => o.textContent);
+    expect(optionLabels).toContain('wg0');
+    expect(optionLabels).not.toContain('wg2');
   });
 
   it('deletes a managed route via interface update', async () => {

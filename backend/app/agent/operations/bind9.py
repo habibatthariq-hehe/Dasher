@@ -297,11 +297,11 @@ def _set_forwarders(settings: AgentSettings, parameters: dict) -> dict:
                 capture_output=True, timeout=1, check=False, env=COMMAND_ENV,
             )
             if active.returncode == 0:
-                subprocess.Popen(
+                reloaded = subprocess.run(
                     [systemctl, "reload", "named.service"],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=COMMAND_ENV,
+                    capture_output=True, timeout=10, check=False, env=COMMAND_ENV,
                 )
-                reload_result = "reload requested"
+                reload_result = "reloaded" if reloaded.returncode == 0 else f"reload failed (rc={reloaded.returncode})"
         except (OSError, subprocess.SubprocessError):
             reload_result = "failed"
 
