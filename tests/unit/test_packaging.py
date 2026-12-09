@@ -71,6 +71,7 @@ class PackagingTest(unittest.TestCase):
                 "usr/lib/dasher-manager/backend/migrations/versions/0001_initial.py",
                 "lib/systemd/system/dasher-backend.service",
                 "lib/systemd/system/dasher-agent.service",
+                "usr/bin/dasher-admin",
                 "etc/dasher-manager/config.yaml",
                 "var/lib/dasher-manager/backups",
                 "var/lib/dasher-manager/operations",

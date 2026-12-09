@@ -79,7 +79,7 @@ Configuration is read from environment variables where useful — for example `D
 
 ## Using the application
 
-1. **Sign in / bootstrap** — create the first administrator, then log in. Roles: Administrator, Operator, Viewer.
+1. **Sign in / bootstrap** — on first access the web UI prompts you to create the first administrator, then log in. Roles: Administrator, Operator, Viewer. With terminal access to the server you can also manage accounts directly (useful when a password is forgotten, since the login page prints this hint): `sudo dasher-admin create-user <username> --role Administrator`, `sudo dasher-admin reset-password <username>` (revokes that user's existing sessions), `sudo dasher-admin list-users`, `sudo dasher-admin set-role <username> <role>`. In a source checkout, run `python scripts/dasher_admin.py <command>` (the DB path comes from `DASHER_DB_PATH`).
 2. **Dashboard** — live resource charts and service state; the data comes from `/proc`, `/sys`, `iproute2` and systemd.
 3. **DHCP** — view detected backend, list subnets, calculate a subnet (network, netmask, gateway, suggested pool), preview a change, then apply it. Reservations and leases are available. Both Kea families are supported.
 4. **DNS** — list zones and records, preview a record change (serial is bumped automatically), then apply. Reverse zones can be derived from a network.

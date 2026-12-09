@@ -71,6 +71,7 @@ def stage(root: Path) -> Path:
         (ROOT / "backend" / "alembic.ini", root / "usr/lib/dasher-manager/backend/alembic.ini", False),
         (ROOT / "backend" / "requirements.txt", root / "usr/lib/dasher-manager/backend/requirements.txt", False),
         (ROOT / "backend" / "migrations", root / "usr/lib/dasher-manager/backend/migrations", False),
+        (ROOT / "scripts" / "dasher_admin.py", root / "usr/bin/dasher-admin", False),
         (ROOT / "frontend" / "dist", root / "usr/lib/dasher-manager/frontend", True),
         (ROOT / "packaging" / "systemd", root / "lib/systemd/system", False),
         (ROOT / "packaging" / "config", root / "etc/dasher-manager", False),
@@ -83,6 +84,10 @@ def stage(root: Path) -> Path:
         else:
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, destination)
+
+    cli = root / "usr/bin/dasher-admin"
+    if cli.exists():
+        cli.chmod(0o755)
 
     for directory in (
         "var/lib/dasher-manager/backups", "var/lib/dasher-manager/operations",
