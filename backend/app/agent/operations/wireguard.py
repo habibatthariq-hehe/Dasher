@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from ..core.config import AgentSettings
+from .wireguard_config import parse_wg
 
 COMMAND_ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
 RECENT_HANDSHAKE_SECONDS = 180
@@ -194,6 +195,71 @@ def _resource_usage() -> tuple[float | None, float | None]:
     return cpu, memory
 
 
+def _egress_ip() -> str | None:
+    result = _run(["ip", "route", "get", "1.1.1.1"])
+    if result is None or result.returncode != 0:
+        return None
+    tokens = (result.stdout or "").split()
+    if "src" in tokens:
+        index = tokens.index("src")
+        if index + 1 < len(tokens):
+            return tokens[index + 1]
+    return None
+
+
+def _disk_configs(settings: object) -> dict[str, dict]:
+    directory = Path(getattr(settings, "wireguard_dir", None) or os.getenv("DASHER_WIREGUARD_DIR") or "/etc/wireguard")
+    try:
+        paths = sorted(directory.glob("*.conf"))
+    except OSError:
+        return {}
+    configs: dict[str, dict] = {}
+    for path in paths:
+        try:
+            text = path.read_text(encoding="utf-8")
+            parsed = parse_wg(text)
+        except (OSError, ValueError):
+            continue
+        section = parsed.find_interface()
+        if section is None:
+            continue
+
+        def _int_or_zero(raw):
+            try:
+                return int(raw) if raw else 0
+            except (TypeError, ValueError):
+                return 0
+
+        configs[path.stem] = {
+            "address": section.get("Address"),
+            "listen_port": _int_or_zero(section.get("ListenPort")),
+            "mtu": _int_or_zero(section.get("MTU")),
+            "private_key": section.get("PrivateKey") or "",
+            "peers": [
+                {
+                    "public_key": peer.public_key,
+                    "name": peer.name,
+                    "endpoint": peer.endpoint,
+                    "allowed_ips": peer.allowed_ips,
+                    "persistent_keepalive": peer.persistent_keepalive,
+                }
+                for peer in parsed.peers()
+                if peer.public_key
+            ],
+            "managed_routes": {(dev, dst) for dst, dev in re.findall(r"ip route replace (\S+) dev (\S+)", text)},
+        }
+    return configs
+
+
+def _disk_public_key(private_key: str) -> str | None:
+    if not private_key:
+        return None
+    result = _run(["wg", "pubkey"], input=private_key + "\n")
+    if result is None or result.returncode != 0:
+        return None
+    return (result.stdout or "").strip() or None
+
+
 def _resolver_count() -> int | None:
     try:
         text = Path("/etc/resolv.conf").read_text(encoding="utf-8")
@@ -213,6 +279,7 @@ def snapshot(settings: AgentSettings) -> dict:
         reason = (wg.stderr.strip() or "wg show failed")[:300]
 
     raw_interfaces, raw_peers = _parse_wg_show(wg.stdout, now) if available else ([], [])
+    disk_configs = _disk_configs(settings) if available else {}
     link_data = _ip_address_data() if available else {}
     raw_routes = _ip_routes() if available else []
     hostname = socket.gethostname()
@@ -241,6 +308,12 @@ def snapshot(settings: AgentSettings) -> dict:
 
     tunnels = []
     formatted_peers = []
+    disk_peer_names = {
+        (iface_name, peer["public_key"]): peer["name"]
+        for iface_name, entry in disk_configs.items()
+        for peer in entry["peers"]
+        if peer.get("name")
+    }
     for peer in raw_peers:
         handshake_age = peer["handshake_age"]
         if handshake_age is None:
@@ -251,7 +324,7 @@ def snapshot(settings: AgentSettings) -> dict:
             state = "disconnected"
         formatted_peers.append({
             "peer_id": peer["public_key"],
-            "name": f"peer-{peer['public_key'][:8]}",
+            "name": disk_peer_names.get((peer["interface"], peer["public_key"])) or f"peer-{peer['public_key'][:8]}",
             "tunnel_id": f"tunnel-{peer['interface']}",
             "public_key": peer["public_key"],
             "endpoint": peer["endpoint"],
@@ -264,8 +337,46 @@ def snapshot(settings: AgentSettings) -> dict:
             "routes": peer["allowed_ips"],
         })
 
-    for interface in raw_interfaces:
-        name = interface["name"]
+    live_interface_names = {item["name"] for item in raw_interfaces}
+    live_peer_keys = {(peer["interface"], peer["public_key"]) for peer in raw_peers}
+    for iface_name, entry in disk_configs.items():
+        for peer in entry["peers"]:
+            if (iface_name, peer["public_key"]) in live_peer_keys:
+                continue
+            formatted_peers.append({
+                "peer_id": peer["public_key"],
+                "name": peer.get("name") or f"peer-{peer['public_key'][:8]}",
+                "tunnel_id": f"tunnel-{iface_name}",
+                "public_key": peer["public_key"],
+                "endpoint": peer["endpoint"],
+                "allowed_ips": peer["allowed_ips"],
+                "persistent_keepalive": peer["persistent_keepalive"],
+                "state": "never_connected",
+                "last_handshake": None,
+                "rx_bytes": 0,
+                "tx_bytes": 0,
+                "routes": peer["allowed_ips"],
+            })
+        if iface_name not in live_interface_names:
+            interfaces.append({
+                "interface_id": iface_name,
+                "name": iface_name,
+                "core_id": core_id,
+                "state": "down",
+                "listen_port": entry["listen_port"],
+                "address": entry["address"],
+                "private_key_status": "present" if entry["private_key"] else "absent",
+                "public_key": _disk_public_key(entry["private_key"]),
+                "mtu": entry["mtu"],
+                "peer_count": len(entry["peers"]),
+                "rx_bytes": 0,
+                "tx_bytes": 0,
+            })
+
+    union_interface_names = [item["name"] for item in raw_interfaces] + [
+        name for name in disk_configs if name not in live_interface_names
+    ]
+    for name in union_interface_names:
         tunnel_peers = [peer for peer in formatted_peers if peer["tunnel_id"] == f"tunnel-{name}"]
         connected = [peer for peer in tunnel_peers if peer["state"] == "connected"]
         if not tunnel_peers:
@@ -291,10 +402,13 @@ def snapshot(settings: AgentSettings) -> dict:
             ),
         })
 
+    managed_routes = set()
+    for entry in disk_configs.values():
+        managed_routes.update(entry["managed_routes"])
     routes = []
     for item in raw_routes:
         device = item.get("dev")
-        if device not in {interface["name"] for interface in raw_interfaces}:
+        if device not in set(union_interface_names):
             continue
         destination = item.get("dst") or "default"
         metric = int(item.get("metric") or 0)
@@ -307,6 +421,7 @@ def snapshot(settings: AgentSettings) -> dict:
             "metric": metric,
             "state": "active" if link_data.get(device, {}).get("up") else "inactive",
             "is_primary": destination == "default",
+            "managed": (device, destination) in managed_routes,
         })
 
     cores = []
@@ -394,6 +509,7 @@ def snapshot(settings: AgentSettings) -> dict:
     return {
         "available": available,
         "reason": reason,
+        "egress_ip": _egress_ip() if available else None,
         "cores": cores,
         "interfaces": interfaces,
         "tunnels": tunnels,

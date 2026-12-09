@@ -241,3 +241,82 @@ class WireRouterApiTest(unittest.TestCase):
         # read-RBAC: WireRouter reads require Administrator + Operator
         with patch.object(wirerouter, "call_agent", return_value={"dashboard": {"total_cores": 0, "alerts": []}}):
             self.assertEqual(viewer.get("/api/v1/wirerouter/dashboard").status_code, 403)
+
+
+class WireRouterDiskUnionTest(unittest.TestCase):
+    def test_snapshot_unions_disk_configs_marks_managed_routes_and_egress(self):
+        from types import SimpleNamespace
+
+        from backend.app.agent.operations import wireguard
+
+        routes_with_managed = json.dumps([
+            {"dst": "10.0.0.0/24", "dev": "wg0", "metric": 0},
+            {"dst": "192.168.30.0/24", "dev": "wg0", "metric": 0},
+            {"dst": "192.168.1.0/24", "dev": "eth0", "metric": 0},
+        ])
+
+        def fake_run(argv, *args, **kwargs):
+            if argv[:2] == ["wg", "show"]:
+                return _completed(WG_SAMPLE)
+            if argv[0] == "wg" and len(argv) > 1 and argv[1] == "pubkey":
+                return _completed("DiskPubCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=\n")
+            if argv[:3] == ["ip", "route", "get"]:
+                return _completed("1.1.1.1 via 203.0.113.1 dev eth0 src 203.0.113.9 uid 1000\n")
+            if argv[0] == "ip":
+                return _completed(ADDR_SAMPLE if "addr" in argv else routes_with_managed)
+            return None
+
+        phone_pub = "PeerKeyBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB="
+        laptop_pub = "PeerKeyDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD="
+        with tempfile.TemporaryDirectory() as d:
+            wg_dir = Path(d)
+            (wg_dir / "wg0.conf").write_text(
+                "[Interface]\n"
+                "PrivateKey = SECRETPRIVATEKEY\n"
+                "ListenPort = 51820\n"
+                "Address = 10.0.0.1/24\n"
+                "PostUp = ip route replace 192.168.30.0/24 dev wg0 # dasher-wg\n"
+                "\n"
+                "# name=phone\n"
+                "[Peer]\n"
+                f"PublicKey = {phone_pub}\n"
+                "AllowedIPs = 10.0.0.2/32, fd00::2/128\n"
+            )
+            (wg_dir / "wg1.conf").write_text(
+                "[Interface]\n"
+                "PrivateKey = SECRETPRIVATEKEY2\n"
+                "ListenPort = 51821\n"
+                "Address = 10.9.0.1/24\n"
+                "MTU = 1420\n"
+                "\n"
+                "# name=laptop\n"
+                "[Peer]\n"
+                f"PublicKey = {laptop_pub}\n"
+                "Endpoint = 198.51.100.7:51820\n"
+                "AllowedIPs = 10.9.0.2/32\n"
+                "PersistentKeepalive = 25\n"
+            )
+            settings = SimpleNamespace(wireguard_dir=str(wg_dir))
+            with patch.object(wireguard, "_run", side_effect=fake_run):
+                snap = wireguard.snapshot(settings)
+
+        self.assertNotIn("SECRETPRIVATEKEY", json.dumps(snap))
+        by_name = {i["name"]: i for i in snap["interfaces"]}
+        self.assertEqual(set(by_name), {"wg0", "wg1"})
+        self.assertEqual(by_name["wg1"]["state"], "down")
+        self.assertEqual(by_name["wg1"]["address"], "10.9.0.1/24")
+        self.assertEqual(by_name["wg1"]["listen_port"], 51821)
+        self.assertEqual(by_name["wg1"]["mtu"], 1420)
+
+        peers_by_id = {p["peer_id"]: p for p in snap["peers"]}
+        self.assertEqual(peers_by_id[phone_pub]["name"], "phone")
+        self.assertEqual(peers_by_id[laptop_pub]["name"], "laptop")
+        self.assertEqual(peers_by_id[laptop_pub]["state"], "never_connected")
+        self.assertEqual(peers_by_id[laptop_pub]["persistent_keepalive"], 25)
+        self.assertTrue(any(t["local_interface"] == "wg1" for t in snap["tunnels"]))
+
+        managed_route = next(r for r in snap["routes"] if r["destination"] == "192.168.30.0/24")
+        system_route = next(r for r in snap["routes"] if r["destination"] == "10.0.0.0/24")
+        self.assertTrue(managed_route["managed"])
+        self.assertFalse(system_route["managed"])
+        self.assertEqual(snap["egress_ip"], "203.0.113.9")
