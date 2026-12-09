@@ -353,7 +353,16 @@ async def update_wirerouter_settings(
     db: ORMSession = Depends(get_db),
     user: User = Depends(_ADMIN_OP),
 ):
-    for key, value in data.model_dump(exclude_unset=True).items():
+    updates = data.model_dump(exclude_unset=True)
+    if "dns_forwarders" in updates:
+        merged = {**_wr_settings(db), **updates}
+        excluded = [v for v in (merged.get("dns_primary"), merged.get("dns_secondary")) if v]
+        await _agent_mutation(
+            "dns.bind9.forwarders.set",
+            {"forwarders": updates["dns_forwarders"] or [], "server_addresses": excluded},
+            user, request, db, "wirerouter.dns_forwarders.set", f"{_core()}:settings",
+        )
+    for key, value in updates.items():
         record_key = f"wirerouter.{key}"
         record = db.query(SettingsRecord).filter(SettingsRecord.key == record_key).first()
         if value is None:

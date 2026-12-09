@@ -636,9 +636,12 @@ class WireRouterApiCrudTest(unittest.TestCase):
         self.assertEqual(m.call_args.args[0], "wirerouter.interface.stop")
 
     def test_settings_roundtrip_and_role_gate(self):
-        r = self.client.patch("/api/v1/wirerouter/settings", json={
-            "endpoint": "203.0.113.10:51820", "dns_primary": "10.8.0.1", "dns_forwarders": ["1.1.1.1"],
-        }, headers=self._hdr())
+        import backend.app.api.v1.wirerouter as wr
+
+        with _patch.object(wr, "call_agent", return_value={"forwarders_applied": ["1.1.1.1"], "changed": True}):
+            r = self.client.patch("/api/v1/wirerouter/settings", json={
+                "endpoint": "203.0.113.10:51820", "dns_primary": "10.8.0.1", "dns_forwarders": ["1.1.1.1"],
+            }, headers=self._hdr())
         self.assertEqual(r.status_code, 200, r.text)
         got = self.client.get("/api/v1/wirerouter/settings")
         self.assertEqual(got.status_code, 200, got.text)
@@ -695,6 +698,23 @@ class WireRouterApiCrudTest(unittest.TestCase):
         params = m.call_args.args[1]
         self.assertEqual(params["endpoint"], "198.51.100.9:51820")
         self.assertNotIn("persistent_keepalive", params)
+
+    def test_settings_forwarders_applied_via_agent_before_save(self):
+        import backend.app.api.v1.wirerouter as wr
+
+        with _patch.object(wr, "call_agent", return_value={"forwarders_applied": ["1.1.1.1"], "changed": True}) as m:
+            r = self.client.patch("/api/v1/wirerouter/settings", json={
+                "dns_primary": "10.8.0.1", "dns_secondary": "9.9.9.9", "dns_forwarders": ["1.1.1.1"],
+            }, headers=self._hdr())
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(m.call_args.args[0], "dns.bind9.forwarders.set")
+        self.assertEqual(m.call_args.args[1], {"forwarders": ["1.1.1.1"], "server_addresses": ["10.8.0.1", "9.9.9.9"]})
+
+        with _patch.object(wr, "call_agent", side_effect=AgentApiError("invalid_parameters", "self forwarder")):
+            r = self.client.patch("/api/v1/wirerouter/settings", json={"dns_forwarders": ["10.8.0.1"]}, headers=self._hdr())
+        self.assertEqual(r.status_code, 422, r.text)
+        got = self.client.get("/api/v1/wirerouter/settings").json()
+        self.assertEqual(got["dns_forwarders"], ["1.1.1.1"])
 
     def test_readonly_gets_still_work(self):
         import backend.app.api.v1.wirerouter as wr

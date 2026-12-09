@@ -1,3 +1,4 @@
+import ipaddress
 import json
 import re
 import shutil
@@ -187,6 +188,121 @@ def _apply_zone(settings: AgentSettings, zone: str, content: str) -> dict:
     return {"zone": zone, "backup_id": backup_id, "path": str(zone_file)}
 
 
+FORWARDERS_BEGIN = "// dasher-forwarders-begin"
+FORWARDERS_END = "// dasher-forwarders-end"
+
+
+def _options_path(settings: AgentSettings) -> Path:
+    candidate = _named_conf(settings).parent / "named.conf.options"
+    return candidate if candidate.is_file() else _named_conf(settings)
+
+
+def _render_forwarders(content: str, forwarders: list[str]) -> str:
+    lines: list[str] = []
+    skipping = False
+    for line in content.splitlines(keepends=True):
+        if FORWARDERS_BEGIN in line:
+            skipping = True
+            continue
+        if FORWARDERS_END in line:
+            skipping = False
+            continue
+        if not skipping:
+            lines.append(line)
+    text = "".join(lines)
+    if not forwarders:
+        return text
+    block = [FORWARDERS_BEGIN + "\n", "    forwarders {\n"]
+    block += [f"        {server};\n" for server in forwarders]
+    block += ["    };\n", FORWARDERS_END + "\n"]
+    out_lines = text.splitlines(keepends=True)
+    for index, line in enumerate(out_lines):
+        if re.search(r"\boptions\s*\{", line):
+            return "".join(out_lines[: index + 1] + block + out_lines[index + 1 :])
+    raise ValueError("no options block found in BIND9 configuration")
+
+
+def _set_forwarders(settings: AgentSettings, parameters: dict) -> dict:
+    forwarders = parameters.get("forwarders") or []
+    if not isinstance(forwarders, list) or not all(isinstance(item, str) for item in forwarders):
+        raise ValueError("forwarders must be a list of IP addresses")
+    validated: list[str] = []
+    for server in forwarders:
+        try:
+            validated.append(str(ipaddress.ip_address(server)))
+        except ValueError as exc:
+            raise ValueError(f"invalid forwarder: {server!r}") from exc
+    excluded = set()
+    for item in parameters.get("server_addresses") or []:
+        try:
+            excluded.add(str(ipaddress.ip_address(str(item))))
+        except ValueError:
+            continue
+    if set(validated) & excluded:
+        raise ValueError("a forwarder must not point to this server itself")
+
+    target = _options_path(settings)
+    original = target.read_text(encoding="utf-8") if target.is_file() else ""
+    updated = _render_forwarders(original, validated)
+    if updated == original:
+        return {"forwarders_applied": validated, "changed": False, "path": str(target)}
+
+    backup_dir = Path(settings.backup_dir)
+    backup_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    import hashlib
+    import uuid
+
+    if target.is_file():
+        backup_id = uuid.uuid4().hex
+        backup_file = backup_dir / f"{backup_id}.bak"
+        shutil.copy2(target, backup_file)
+        (backup_dir / f"{backup_id}.json").write_text(
+            json.dumps({"path": str(target), "checksum": hashlib.sha256(backup_file.read_bytes()).hexdigest()}),
+            encoding="utf-8",
+        )
+    else:
+        backup_id = "new"
+        backup_file = None
+
+    temp = Path(str(target) + ".tmp")
+    temp.write_text(updated, encoding="utf-8")
+    temp.replace(target)
+
+    validation = _checkconf(settings)
+    if not validation["valid"]:
+        if backup_file is not None:
+            shutil.copy2(backup_file, target)
+        else:
+            target.unlink(missing_ok=True)
+        raise ValueError(f"BIND9 validation failed: {validation['message']}")
+
+    reload_result = "skipped"
+    systemctl = shutil.which("systemctl")
+    if systemctl and "named.service" in settings.service_units:
+        try:
+            active = subprocess.run(
+                [systemctl, "is-active", "--quiet", "named.service"],
+                capture_output=True, timeout=1, check=False, env=COMMAND_ENV,
+            )
+            if active.returncode == 0:
+                subprocess.Popen(
+                    [systemctl, "reload", "named.service"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=COMMAND_ENV,
+                )
+                reload_result = "reload requested"
+        except (OSError, subprocess.SubprocessError):
+            reload_result = "failed"
+
+    return {
+        "forwarders_applied": validated,
+        "changed": True,
+        "backup_id": backup_id,
+        "path": str(target),
+        "validation": validation,
+        "reload": reload_result,
+    }
+
+
 def dispatch_bind9(settings: AgentSettings, request: AgentRequest) -> dict:
     operation = request.operation
     parameters = request.parameters
@@ -259,6 +375,8 @@ def dispatch_bind9(settings: AgentSettings, request: AgentRequest) -> dict:
         action = str(parameters["action"])
         target = str(parameters["target"])
         return {"action": action, "target": target, "token": bind9_zone.adoption_token(action, target)}
+    if operation == "dns.bind9.forwarders.set":
+        return _set_forwarders(settings, parameters)
     if operation == "dns.bind9.zone.delete":
         zone = str(parameters["zone"])
         bind9_zone.verify_adoption("zone", zone, str(parameters.get("adoption_token", "")))

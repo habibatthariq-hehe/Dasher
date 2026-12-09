@@ -146,3 +146,58 @@ class Bind9AgentTest(unittest.TestCase):
     def test_reverse_calculation(self):
         result = agent_client.call_agent("dns.bind9.calculate", {"network": "10.20.0.0/24"})
         self.assertEqual(result["reverse_zone"], "0.20.10.in-addr.arpa")
+
+
+class ForwardersTest(unittest.TestCase):
+    def _setup(self, base):
+        from backend.app.agent.ipc.protocol import AgentRequest
+
+        named = Path(base) / "named.conf"
+        named.write_text('include "/etc/bind/named.conf.options";\n')
+        options = Path(base) / "named.conf.options"
+        original = 'options {\n    directory "/var/cache/bind";\n    recursion yes;\n};\n'
+        options.write_text(original)
+        settings = replace(
+            agent_settings,
+            config_paths={"bind9": str(named)},
+            backup_dir=str(Path(base) / "backups"),
+            staging_dir=str(Path(base) / "staging"),
+        )
+        return settings, options, original, AgentRequest
+
+    def _dispatch(self, settings, AgentRequest, params):
+        return bind9.dispatch_bind9(
+            settings,
+            AgentRequest(operation="dns.bind9.forwarders.set", request_id="t1", parameters=params),
+        )
+
+    def test_set_forwarders_inserts_marked_block_and_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as base:
+            settings, options, original, AgentRequest = self._setup(base)
+            with patch.object(bind9, "_checkconf", return_value={"available": False, "valid": True, "message": "skipped"}):
+                result = self._dispatch(settings, AgentRequest, {"forwarders": ["1.1.1.1", "8.8.8.8"]})
+                again = self._dispatch(settings, AgentRequest, {"forwarders": ["1.1.1.1", "8.8.8.8"]})
+            text = options.read_text()
+            self.assertIn("// dasher-forwarders-begin", text)
+            self.assertIn("1.1.1.1;", text)
+            self.assertIn('directory "/var/cache/bind";', text)
+            self.assertEqual(result["forwarders_applied"], ["1.1.1.1", "8.8.8.8"])
+            self.assertFalse(again["changed"])
+
+    def test_clear_forwarders_restores_original_file(self):
+        with tempfile.TemporaryDirectory() as base:
+            settings, options, original, AgentRequest = self._setup(base)
+            with patch.object(bind9, "_checkconf", return_value={"available": False, "valid": True, "message": "skipped"}):
+                self._dispatch(settings, AgentRequest, {"forwarders": ["1.1.1.1"]})
+                result = self._dispatch(settings, AgentRequest, {"forwarders": []})
+            self.assertEqual(options.read_text(), original)
+            self.assertEqual(result["forwarders_applied"], [])
+
+    def test_self_forwarder_and_invalid_ip_rejected(self):
+        with tempfile.TemporaryDirectory() as base:
+            settings, options, original, AgentRequest = self._setup(base)
+            with self.assertRaises(ValueError):
+                self._dispatch(settings, AgentRequest, {"forwarders": ["10.8.0.1"], "server_addresses": ["10.8.0.1"]})
+            with self.assertRaises(ValueError):
+                self._dispatch(settings, AgentRequest, {"forwarders": ["999.1.1.1"]})
+            self.assertEqual(options.read_text(), original)
