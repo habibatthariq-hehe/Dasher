@@ -7,7 +7,7 @@ from pathlib import Path
 
 from ..core.config import AgentSettings
 from ..ipc.protocol import AgentRequest
-from . import bind9_zone, transaction
+from . import bind9_zone, transaction, wireguard
 from .diff import unified_diff
 from .health import service_health
 
@@ -238,6 +238,18 @@ def _set_forwarders(settings: AgentSettings, parameters: dict) -> dict:
             excluded.add(str(ipaddress.ip_address(str(item))))
         except ValueError:
             continue
+    # A forwarder pointing at any local address would loop through this
+    # resolver. Client DNS settings are not local addresses by themselves,
+    # so the authoritative exclusion set is derived from interfaces here.
+    addr_result = wireguard._run(["ip", "-j", "addr", "show"])
+    if addr_result is not None and addr_result.returncode == 0:
+        try:
+            for row in json.loads(addr_result.stdout or "[]"):
+                for info in row.get("addr_info") or []:
+                    if info.get("local"):
+                        excluded.add(str(ipaddress.ip_address(info["local"])))
+        except (ValueError, TypeError):
+            pass
     if set(validated) & excluded:
         raise ValueError("a forwarder must not point to this server itself")
 

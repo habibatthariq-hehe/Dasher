@@ -23,7 +23,7 @@ Section: net
 Priority: optional
 Architecture: {ARCH}
 Maintainer: Dasher Manager Contributors <maintainers@dasher-manager.invalid>
-Depends: python3, python3-venv, python3-pip, adduser
+Depends: python3, python3-venv, python3-pip, adduser, procps, iproute2, nftables, wireguard-tools
 Description: web-based Linux server administration platform
  Dasher Manager provides a centralized web interface for monitoring a Linux
  server and managing DHCP (Kea and legacy ISC) and BIND9 DNS configuration.

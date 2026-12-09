@@ -708,7 +708,7 @@ class WireRouterApiCrudTest(unittest.TestCase):
             }, headers=self._hdr())
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(m.call_args.args[0], "dns.bind9.forwarders.set")
-        self.assertEqual(m.call_args.args[1], {"forwarders": ["1.1.1.1"], "server_addresses": ["10.8.0.1", "9.9.9.9"]})
+        self.assertEqual(m.call_args.args[1], {"forwarders": ["1.1.1.1"]})
 
         with _patch.object(wr, "call_agent", side_effect=AgentApiError("invalid_parameters", "self forwarder")):
             r = self.client.patch("/api/v1/wirerouter/settings", json={"dns_forwarders": ["10.8.0.1"]}, headers=self._hdr())

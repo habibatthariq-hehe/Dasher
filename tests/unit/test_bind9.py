@@ -193,6 +193,26 @@ class ForwardersTest(unittest.TestCase):
             self.assertEqual(options.read_text(), original)
             self.assertEqual(result["forwarders_applied"], [])
 
+    def test_local_ip_forwarder_rejected_without_hints(self):
+        import json
+        import subprocess as _sp
+
+        from backend.app.agent.operations import wireguard as wg_module
+
+        with tempfile.TemporaryDirectory() as base:
+            settings, options, original, AgentRequest = self._setup(base)
+            addr_json = json.dumps([{"addr_info": [{"local": "203.0.113.9"}]}])
+
+            def fake_run(argv, **kwargs):
+                if argv[:2] == ["ip", "-j"]:
+                    return _sp.CompletedProcess(argv, 0, stdout=addr_json, stderr="")
+                return _sp.CompletedProcess(argv, 0, stdout="", stderr="")
+
+            with patch.object(wg_module, "_run", side_effect=fake_run):
+                with self.assertRaises(ValueError):
+                    self._dispatch(settings, AgentRequest, {"forwarders": ["203.0.113.9"]})
+            self.assertEqual(options.read_text(), original)
+
     def test_self_forwarder_and_invalid_ip_rejected(self):
         with tempfile.TemporaryDirectory() as base:
             settings, options, original, AgentRequest = self._setup(base)

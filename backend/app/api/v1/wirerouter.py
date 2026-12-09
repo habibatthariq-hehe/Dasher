@@ -355,11 +355,9 @@ async def update_wirerouter_settings(
 ):
     updates = data.model_dump(exclude_unset=True)
     if "dns_forwarders" in updates:
-        merged = {**_wr_settings(db), **updates}
-        excluded = [v for v in (merged.get("dns_primary"), merged.get("dns_secondary")) if v]
         await _agent_mutation(
             "dns.bind9.forwarders.set",
-            {"forwarders": updates["dns_forwarders"] or [], "server_addresses": excluded},
+            {"forwarders": updates["dns_forwarders"] or []},
             user, request, db, "wirerouter.dns_forwarders.set", f"{_core()}:settings",
         )
     for key, value in updates.items():

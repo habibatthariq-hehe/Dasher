@@ -14,6 +14,8 @@ class PackagingTest(unittest.TestCase):
         control = (debian / "control").read_text()
         self.assertIn("Package: dasher-manager", control)
         self.assertIn("python3-venv", control)
+        for dep in ("procps", "iproute2", "nftables", "wireguard-tools"):
+            self.assertIn(dep, control)
 
     def test_maintainer_scripts_lifecycle(self):
         debian = ROOT / "packaging" / "debian"
