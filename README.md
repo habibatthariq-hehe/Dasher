@@ -93,7 +93,7 @@ A typical safe change flow is: `POST /api/v1/dhcp/preview` → review the diff/c
 ## Quality checks
 
 ```bash
-make test              # all 327 tests (unit + integration + security + packaging)
+make test              # all 335 tests (unit + integration + security + packaging)
 make test-unit
 make test-integration
 make test-security

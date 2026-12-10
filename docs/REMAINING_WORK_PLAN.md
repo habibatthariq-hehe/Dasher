@@ -26,7 +26,7 @@ Additional work: UI-to-API wiring (DHCP/DNS/Operations pages) and an adoption-to
 
 **Frontend (post-MVP):** WireRouter module (10 pages under `/wirerouter/*`), Login History page (`/sessions`), System Health dashboard card, antislop design system applied across all pages, `frontend/DESIGN.md` created.
 
-**Verification baseline:** `make test` (327 passing), `make test-frontend` (36 Vitest tests), `make lint` (clean), `make build` (frontend builds with split chart bundle), `make deb` (package tree staging; `.deb` built on Debian), `make deb-verify` (13 packaging tests), Alembic upgrade/downgrade verified. The `.deb` was installed and reboot-verified on Debian 12 and 13 VMs; WireRouter datapath and real client traffic were verified in both directions between the VMs (including reboot persistence), Kea subnet create/delete and BIND9 zone/record create/delete were applied live on Debian 13, a browser click-through (Playwright/Chromium) covered login, Interfaces, Full Tunnel QR profile creation, and Network pages, and purge -> reinstall -> restore was proven on Debian 12.
+**Verification baseline:** `make test` (335 passing), `make test-frontend` (36 Vitest tests), `make lint` (clean), `make build` (frontend builds with split chart bundle), `make deb` (package tree staging; `.deb` built on Debian), `make deb-verify` (13 packaging tests), Alembic upgrade/downgrade verified. The `.deb` was installed and reboot-verified on Debian 12 and 13 VMs; WireRouter datapath and real client traffic were verified in both directions between the VMs (including reboot persistence), Kea subnet create/delete and BIND9 zone/record create/delete were applied live on Debian 13, a browser click-through (Playwright/Chromium) covered login, Interfaces, Full Tunnel QR profile creation, and Network pages, and purge -> reinstall -> restore was proven on Debian 12.
 
 ## 2. Guiding principles (unchanged)
 
@@ -108,7 +108,7 @@ Rationale: ship a distributable package first, then close the gap between the ma
 - No unmanaged service configuration overwritten.
 
 
-## Current hardening status (post-MVP; `make test` 327, `ruff`, `make test-frontend` 36, `make build`, `make deb-verify` 13, real Debian 12/13 VM e2e including reboot persistence and browser click-through)
+## Current hardening status (post-MVP; `make test` 335, `ruff`, `make test-frontend` 36, `make build`, `make deb-verify` 13, real Debian 12/13 VM e2e including reboot persistence and browser click-through)
 
 ### Implemented since last update
 - `services/main.py` `bearer`. `monitoring.is_default`. `token_type=cookie`. `utcnow`. `ResourceWarning`. 
