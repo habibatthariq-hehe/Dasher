@@ -1,3 +1,4 @@
+import ipaddress
 from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, Field, field_validator
@@ -76,6 +77,21 @@ class ApiTokenOut(BaseModel):
 
 class ApiTokenCreated(ApiTokenOut):
     token: str
+
+
+class BindUpdate(BaseModel):
+    host: str
+
+    @field_validator("host")
+    @classmethod
+    def host_is_ip_or_wildcard(cls, value: str) -> str:
+        text = value.strip()
+        if text in ("0.0.0.0", "::"):
+            return text
+        try:
+            return str(ipaddress.ip_address(text))
+        except ValueError as exc:
+            raise ValueError(f"invalid listen address: {value!r}") from exc
 
 
 class SettingsUpdate(BaseModel):

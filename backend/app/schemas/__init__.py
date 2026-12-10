@@ -2,6 +2,7 @@ from .auth import (
     ApiTokenCreate,
     ApiTokenCreated,
     ApiTokenOut,
+    BindUpdate,
     PasswordChange,
     SessionOut,
     SettingsUpdate,
@@ -21,7 +22,7 @@ from .wirerouter import (
 )
 
 __all__ = [
-    "UserLogin", "UserOut", "TokenOut", "SettingsUpdate", "PasswordChange", "SessionOut",
+    "UserLogin", "UserOut", "TokenOut", "SettingsUpdate", "BindUpdate", "PasswordChange", "SessionOut",
     "ApiTokenCreate", "ApiTokenOut", "ApiTokenCreated",
     "SubnetCreate", "SubnetUpdate", "SubnetApply", "SubnetCandidate", "ReservationCreate", "SubnetCalculateParams",
     "ZoneCreate", "ZoneUpdate", "RecordCreate", "RecordUpdate", "Candidate", "ZoneApply",

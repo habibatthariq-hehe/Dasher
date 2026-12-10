@@ -1,4 +1,5 @@
 import asyncio
+import os
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
@@ -11,6 +12,7 @@ from ...schemas import (
     ApiTokenCreate,
     ApiTokenCreated,
     ApiTokenOut,
+    BindUpdate,
     Candidate,
     PasswordChange,
     RecordCreate,
@@ -380,6 +382,36 @@ async def interfaces(user: User = Depends(get_current_user)):
 @router.get("/network/routes")
 async def routes(user: User = Depends(get_current_user)):
     return {"routes": monitoring.get_routes()}
+
+
+@router.get("/system/bind")
+async def get_system_bind(user: User = Depends(require_roles("Administrator", "Operator"))):
+    try:
+        port = int(os.getenv("DASHER_BIND_PORT") or 8000)
+    except ValueError:
+        port = 8000
+    return {
+        "host": os.getenv("DASHER_BIND_HOST", "0.0.0.0"),
+        "port": port,
+        "addresses": monitoring.get_interfaces(),
+    }
+
+
+@router.put("/system/bind")
+async def update_system_bind(
+    data: BindUpdate,
+    request: Request,
+    db: ORMSession = Depends(get_db),
+    user: User = Depends(require_roles("Administrator")),
+):
+    try:
+        result = await asyncio.to_thread(call_agent, "system.bind.set", {"host": data.host})
+    except AgentError as exc:
+        record_audit(db, "system.bind.update", data.host, f"error:{exc.code}", request, user.id)
+        http_status = status.HTTP_422_UNPROCESSABLE_ENTITY if exc.code == "invalid_parameters" else status.HTTP_502_BAD_GATEWAY
+        raise HTTPException(status_code=http_status, detail=str(exc)) from exc
+    record_audit(db, "system.bind.update", data.host, "success", request, user.id)
+    return result
 
 
 @router.get("/network/resolvers")
