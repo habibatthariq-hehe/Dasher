@@ -492,11 +492,11 @@ async def create_subnet(
 @router.get("/dhcp/status")
 async def get_dhcp_status(user: User = Depends(get_current_user)):
     try:
-        v4 = call_agent("dhcp.kea.status")
+        v4 = await asyncio.to_thread(call_agent,"dhcp.kea.status")
     except AgentError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
     try:
-        v6 = call_agent("dhcp.kea6.status")
+        v6 = await asyncio.to_thread(call_agent,"dhcp.kea6.status")
     except AgentError:
         v6 = {"installed": False, "state": "unknown"}
     return {"v4": v4, "v6": v6, "backend": "Kea DHCP"}
@@ -509,8 +509,8 @@ async def get_subnets(family: int = 4, user: User = Depends(get_current_user)):
     operation = "dhcp.kea.subnets" if family == 4 else "dhcp.kea6.detect"
     try:
         if family == 4:
-            return call_agent(operation, {"family": 4})
-        config = call_agent("dhcp.kea.config", {"family": 6})
+            return await asyncio.to_thread(call_agent,operation, {"family": 4})
+        config = await asyncio.to_thread(call_agent,"dhcp.kea.config", {"family": 6})
         return {"subnets": config.get("subnets", []), "family": 6}
     except AgentError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
@@ -560,7 +560,7 @@ async def delete_subnet(
 @router.get("/dhcp/subnets/calculate")
 async def calculate_subnet(subnet: str, user: User = Depends(get_current_user)):
     try:
-        return call_agent("dhcp.kea.calculate", {"subnet": subnet})
+        return await asyncio.to_thread(call_agent,"dhcp.kea.calculate", {"subnet": subnet})
     except AgentError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
 
@@ -579,7 +579,7 @@ async def get_leases(
     if lease_file:
         parameters["lease_file"] = lease_file
     try:
-        result = call_agent("dhcp.kea.leases", parameters)
+        result = await asyncio.to_thread(call_agent,"dhcp.kea.leases", parameters)
     except AgentError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
     leases = result.get("leases", [])
@@ -597,7 +597,7 @@ async def get_reservations(family: int = 4, user: User = Depends(get_current_use
     if family not in (4, 6):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="family must be 4 or 6")
     try:
-        config = call_agent("dhcp.kea.config", {"family": family})
+        config = await asyncio.to_thread(call_agent,"dhcp.kea.config", {"family": family})
     except AgentError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
     reservations = []
@@ -648,7 +648,7 @@ async def validate(
 ):
     family = 6 if ":" in candidate.subnet else 4
     try:
-        validation = call_agent(
+        validation = await asyncio.to_thread(call_agent,
             "dhcp.kea.validate",
             {"subnet": candidate.subnet, "content": candidate.content or "", "family": family},
         )
@@ -696,7 +696,7 @@ async def apply(
 @router.get("/dhcp/isc/status")
 async def isc_status(family: int = 4, user: User = Depends(get_current_user)):
     try:
-        return call_agent("dhcp.isc.status", {"family": family})
+        return await asyncio.to_thread(call_agent,"dhcp.isc.status", {"family": family})
     except AgentError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
@@ -704,7 +704,7 @@ async def isc_status(family: int = 4, user: User = Depends(get_current_user)):
 @router.get("/dhcp/isc/subnets")
 async def isc_subnets(family: int = 4, user: User = Depends(get_current_user)):
     try:
-        return call_agent("dhcp.isc.subnets", {"family": family})
+        return await asyncio.to_thread(call_agent,"dhcp.isc.subnets", {"family": family})
     except AgentError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
@@ -712,7 +712,7 @@ async def isc_subnets(family: int = 4, user: User = Depends(get_current_user)):
 @router.get("/dhcp/isc/calculate")
 async def isc_calculate(subnet: str, family: int = 4, user: User = Depends(get_current_user)):
     try:
-        return call_agent("dhcp.isc.calculate", {"subnet": subnet, "family": family})
+        return await asyncio.to_thread(call_agent,"dhcp.isc.calculate", {"subnet": subnet, "family": family})
     except AgentError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
 
@@ -757,7 +757,7 @@ async def isc_apply(
 @router.get("/dhcp/conflicts")
 async def dhcp_conflicts(user: User = Depends(get_current_user)):
     try:
-        return call_agent("dhcp.conflicts")
+        return await asyncio.to_thread(call_agent,"dhcp.conflicts")
     except AgentError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
@@ -770,7 +770,7 @@ async def get_backend(user: User = Depends(get_current_user)):
 @router.get("/dns/status")
 async def dns_status(user: User = Depends(get_current_user)):
     try:
-        return call_agent("dns.bind9.status")
+        return await asyncio.to_thread(call_agent,"dns.bind9.status")
     except AgentError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
@@ -778,7 +778,7 @@ async def dns_status(user: User = Depends(get_current_user)):
 @router.get("/dns/zones")
 async def list_zones(user: User = Depends(get_current_user)):
     try:
-        return call_agent("dns.bind9.zones")
+        return await asyncio.to_thread(call_agent,"dns.bind9.zones")
     except AgentError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
@@ -786,7 +786,7 @@ async def list_zones(user: User = Depends(get_current_user)):
 @router.get("/dns/zones/{identifier}")
 async def get_dns_zone(identifier: str, user: User = Depends(get_current_user)):
     try:
-        return call_agent("dns.bind9.zone", {"zone": identifier})
+        return await asyncio.to_thread(call_agent,"dns.bind9.zone", {"zone": identifier})
     except AgentError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
@@ -823,7 +823,7 @@ async def update_dns_zone(
 @router.get("/dns/zones/{identifier}/adoption-token")
 async def zone_adoption_token(identifier: str, user: User = Depends(get_current_user)):
     try:
-        return call_agent("dns.bind9.adoption.token", {"action": "zone", "target": identifier})
+        return await asyncio.to_thread(call_agent,"dns.bind9.adoption.token", {"action": "zone", "target": identifier})
     except AgentError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
@@ -850,7 +850,7 @@ async def delete_dns_zone(
 @router.get("/dns/zones/{identifier}/records")
 async def get_records(identifier: str, user: User = Depends(get_current_user)):
     try:
-        zone = call_agent("dns.bind9.zone", {"zone": identifier})
+        zone = await asyncio.to_thread(call_agent,"dns.bind9.zone", {"zone": identifier})
         return {"records": zone.get("records", [])}
     except AgentError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
@@ -894,7 +894,7 @@ async def record_adoption_token(
 ):
     target = f"{zone}:{identifier}:{record_type.upper()}"
     try:
-        return call_agent("dns.bind9.adoption.token", {"action": "record", "target": target})
+        return await asyncio.to_thread(call_agent,"dns.bind9.adoption.token", {"action": "record", "target": target})
     except AgentError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
@@ -937,7 +937,7 @@ async def delete_record(
 @router.get("/dns/calculate")
 async def dns_calculate(network: str, user: User = Depends(get_current_user)):
     try:
-        return call_agent("dns.bind9.calculate", {"network": network})
+        return await asyncio.to_thread(call_agent,"dns.bind9.calculate", {"network": network})
     except AgentError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
 
@@ -980,7 +980,7 @@ async def operations(
     user: User = Depends(get_current_user),
 ):
     try:
-        records = call_agent("operations.list")
+        records = await asyncio.to_thread(call_agent,"operations.list")
     except AgentError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
     operations_list = records.get("operations", [])
@@ -1028,7 +1028,7 @@ async def audit_logs(
 @router.get("/operations/{identifier}")
 async def operation_details(identifier: str, user: User = Depends(get_current_user)):
     try:
-        return call_agent("operations.get", {"operation_id": identifier})
+        return await asyncio.to_thread(call_agent,"operations.get", {"operation_id": identifier})
     except AgentError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
@@ -1042,7 +1042,7 @@ async def rollback(
     if not backup_id:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="backup_id is required")
     try:
-        return call_agent("config.rollback", {"backup_id": backup_id})
+        return await asyncio.to_thread(call_agent,"config.rollback", {"backup_id": backup_id})
     except AgentError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
