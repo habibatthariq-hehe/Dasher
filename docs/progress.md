@@ -3,7 +3,7 @@
 **Project:** Dasher Manager (open-source Linux server administration platform)  
 **Repo:** `/home/yusuf/Projects/Dasher`  
 **Git branch:** `master`  
-**Last updated:** 2026-12-10. WireRouter **single-VPS routing profile implemented and VM-verified** (boot persistence, forwarding/NAT, managed routes, full/split client profiles, Private DNS + BIND9 forwarders; spec `docs/superpowers/specs/2026-12-09-wirerouter-vps-profile-design.md`), **backend listen-address control** (webapp presets + agent apply-now + reboot persistence + `dasher-admin bind-address` recovery; spec `docs/superpowers/specs/2026-12-09-backend-bind-address-design.md`), **`dasher-admin` terminal user CLI**, DHCP suggested-pool fix, agent `RuntimeDirectory` reboot fix, and `react-router-dom` 7.18.7 security upgrade. `make test` **335 OK**; `ruff` clean; `make test-frontend` **36**; `make build`; `make deb-verify` **11**. Installed and reboot-verified on Debian 12 and 13 VMs; `master` pushed and in sync. This log below is chronological; counts in older sections are as-was at their dates.
+**Last updated:** 2026-12-10. WireRouter **single-VPS routing profile implemented and VM-verified** (boot persistence, forwarding/NAT, managed routes, full/split client profiles, Private DNS + BIND9 forwarders; spec `docs/superpowers/specs/2026-12-09-wirerouter-vps-profile-design.md`), **backend listen-address control** (webapp presets + agent apply-now + reboot persistence + `dasher-admin bind-address` recovery; spec `docs/superpowers/specs/2026-12-09-backend-bind-address-design.md`), **`dasher-admin` terminal user CLI**, DHCP suggested-pool fix, agent `RuntimeDirectory` reboot fix, and `react-router-dom` 7.18.7 security upgrade, plus trusted-proxy handling, `dasher-admin` backup/restore, watchdog alerting, QR client onboarding, durable WireGuard rollback, minimal host-firewall management, and live traffic/Kea/BIND9/browser/purge proofs in both VM directions. `make test` **335 OK**; `ruff` clean; `make test-frontend` **36**; `make build`; `make deb-verify` **14**. Installed and reboot-verified on Debian 12 and 13 VMs; `master` pushed and in sync. This log below is chronological; counts in older sections are as-was at their dates.
 
 ## Session summary
 
@@ -240,7 +240,7 @@ make test-frontend # 36 Vitest tests (CSRF headers, safe rendering, WireRouter/b
 make lint         # ruff clean
 make build        # frontend type-check + Vite build
 make deb          # stages complete package tree (dpkg-deb builds .deb on Debian)
-make deb-verify   # 11 packaging tests
+make deb-verify   # 14 packaging tests
 make migrate      # Alembic upgrade/downgrade verified
 ```
 
@@ -385,4 +385,4 @@ Spec: `docs/superpowers/specs/2026-12-09-backend-bind-address-design.md`. Plan: 
 - Sync-agent remainder: all direct `call_agent` calls in async handlers converted to `asyncio.to_thread`.
 - Deferred honestly: multi-core failover/multi-server agents, BIND9 split-horizon views, and SQLite FK migrations (no declared FKs exist to enforce without a schema migration).
 
-Final gates at this point: `make test` 335 OK, `make lint` clean, `make test-frontend` 36 OK, `make build` OK, `make deb-verify` 13 OK.
+Final gates at this point: `make test` 335 OK, `make lint` clean, `make test-frontend` 36 OK, `make build` OK, `make deb-verify` 14 OK.
