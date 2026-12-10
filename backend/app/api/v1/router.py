@@ -405,12 +405,18 @@ async def update_system_bind(
     user: User = Depends(require_roles("Administrator")),
 ):
     try:
-        result = await asyncio.to_thread(call_agent, "system.bind.set", {"host": data.host})
-    except AgentError as exc:
-        record_audit(db, "system.bind.update", data.host, f"error:{exc.code}", request, user.id)
-        http_status = status.HTTP_422_UNPROCESSABLE_ENTITY if exc.code == "invalid_parameters" else status.HTTP_502_BAD_GATEWAY
+        result = await asyncio.to_thread(call_agent, "system.bind.set", {"host": data.host}, 20)
+    except (AgentError, TimeoutError, OSError) as exc:
+        code = exc.code if isinstance(exc, AgentError) else "agent_unavailable"
+        record_audit(db, "system.bind.update", data.host, f"error:{code}", request, user.id)
+        if code == "invalid_parameters":
+            http_status = status.HTTP_422_UNPROCESSABLE_ENTITY
+        elif code == "conflict":
+            http_status = status.HTTP_409_CONFLICT
+        else:
+            http_status = status.HTTP_502_BAD_GATEWAY
         raise HTTPException(status_code=http_status, detail=str(exc)) from exc
-    record_audit(db, "system.bind.update", data.host, "success", request, user.id)
+    record_audit(db, "system.bind.update", data.host, "scheduled", request, user.id)
     return result
 
 

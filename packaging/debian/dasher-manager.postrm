@@ -4,6 +4,7 @@ case "$1" in
   purge)
     systemctl disable dasher-backend.service dasher-agent.service >/dev/null 2>&1 || true
     rm -rf /etc/dasher-manager /var/log/dasher-manager /run/dasher-manager /usr/lib/dasher-manager/venv
+    rm -f /etc/systemd/system/dasher-backend.service.d/bind.conf
     # preserve /var/lib/dasher-manager (DB, backups, transactions) by default
     if [ -f /etc/dasher-manager/purge-data ] || [ "${DASHER_PURGE_DATA:-0}" = "1" ]; then
       rm -rf /var/lib/dasher-manager

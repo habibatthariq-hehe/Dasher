@@ -164,14 +164,56 @@ def _bind_dropin_path() -> Path:
     return Path(base) / "dasher-backend.service.d" / "bind.conf"
 
 
+def _local_ip_addresses() -> set[str]:
+    import json as _json
+
+    ip_exe = shutil.which("ip")
+    if ip_exe is None:
+        return set()
+    try:
+        result = subprocess.run([ip_exe, "-j", "addr", "show"], capture_output=True, text=True, timeout=5, check=False)
+        rows = _json.loads(result.stdout or "[]") if result.returncode == 0 else []
+    except (OSError, ValueError):
+        return set()
+    addresses: set[str] = set()
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        for info in row.get("addr_info") or []:
+            if isinstance(info, dict) and info.get("local"):
+                try:
+                    addresses.add(str(ipaddress.ip_address(info["local"])))
+                except ValueError:
+                    continue
+    return addresses
+
+
 def _validate_bind_host(value: str) -> str:
     text = value.strip()
     if text in ("0.0.0.0", "::"):
         return text
     try:
-        return str(ipaddress.ip_address(text))
+        canonical = str(ipaddress.ip_address(text))
     except ValueError as exc:
         raise ValueError(f"invalid listen address: {value!r}") from exc
+    if canonical in ("127.0.0.1", "::1"):
+        return canonical
+    if canonical not in _local_ip_addresses():
+        raise ValueError(f"listen address {canonical} is not assigned to this host")
+    return canonical
+
+
+def _audit_bind(action: str, host: str) -> None:
+    try:
+        backend = _backend()
+        backend["init_database"]()
+        db = backend["SessionLocal"]()
+        try:
+            backend["record_audit"](db, action, host, "success", None, None)
+        finally:
+            db.close()
+    except Exception as exc:
+        print(f"warning: could not record bind audit entry ({exc})", file=sys.stderr)
 
 
 def _restart_backend() -> bool:
@@ -192,14 +234,23 @@ def _cmd_bind_address(backend, db, args) -> int:
     action = getattr(args, "bind_action", None) or "show"
     path = _bind_dropin_path()
     if action == "show":
-        if path.is_file():
-            host = "0.0.0.0"
-            for line in path.read_text(encoding="utf-8").splitlines():
+        host = None
+        source = None
+        dropin_dir = path.parent
+        candidates = sorted(dropin_dir.glob("*.conf")) if dropin_dir.is_dir() else []
+        for candidate in candidates:
+            try:
+                lines = candidate.read_text(encoding="utf-8").splitlines()
+            except OSError:
+                continue
+            for line in lines:
                 if "DASHER_BIND_HOST=" in line:
-                    host = line.split("DASHER_BIND_HOST=", 1)[1].strip()
-            print(f"Listen address: {host} (from {path})")
+                    host = line.split("DASHER_BIND_HOST=", 1)[1].strip().strip('"')
+                    source = candidate
+        if host is not None:
+            print(f"Listen address: {host} (from {source})")
         else:
-            print("Listen address: 0.0.0.0 (package default, no drop-in)")
+            print("Listen address: 0.0.0.0 (package default, no drop-in sets DASHER_BIND_HOST)")
         return 0
     if action == "set":
         host = _validate_bind_host(args.host)
@@ -208,6 +259,7 @@ def _cmd_bind_address(backend, db, args) -> int:
         tmp.write_text(f"[Service]\nEnvironment=DASHER_BIND_HOST={host}\n", encoding="utf-8")
         tmp.chmod(0o644)
         tmp.replace(path)
+        _audit_bind("system.bind.cli_set", host)
         if args.no_restart:
             print(f"Listen address set to {host} in {path} (restart skipped).")
             return 0
@@ -218,6 +270,7 @@ def _cmd_bind_address(backend, db, args) -> int:
         return 0
     if action == "reset":
         path.unlink(missing_ok=True)
+        _audit_bind("system.bind.cli_reset", "0.0.0.0")
         if args.no_restart:
             print("Listen address drop-in removed (restart skipped); package default 0.0.0.0 applies on next start.")
             return 0

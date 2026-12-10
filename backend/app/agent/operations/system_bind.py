@@ -14,6 +14,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -106,36 +107,81 @@ def _health_target(host: str) -> str:
 
 
 def _health_ok(host: str, port: int) -> bool:
-    try:
-        connection = http.client.HTTPConnection(_health_target(host), port, timeout=2)
-        connection.request("GET", "/health")
-        response = connection.getresponse()
-        response.read()
-        connection.close()
-        return response.status == 200
-    except (OSError, http.client.HTTPException):
-        return False
+    targets = [_health_target(host)]
+    if host == "::":
+        targets.append("127.0.0.1")
+    for target in dict.fromkeys(targets):
+        try:
+            connection = http.client.HTTPConnection(target, port, timeout=2)
+            connection.request("GET", "/health")
+            response = connection.getresponse()
+            response.read()
+            connection.close()
+            if response.status == 200:
+                return True
+        except (OSError, http.client.HTTPException):
+            continue
+    return False
+
+
+_BIND_GUARD = threading.Lock()
+_bind_in_progress = False
+
+
+def _wait_healthy(host: str, port: int, attempts: int, delay: float) -> bool:
+    for _attempt in range(attempts):
+        if _health_ok(host, port):
+            return True
+        time.sleep(delay)
+    return False
+
+
+def _previous_host(previous_content: str | None) -> str:
+    if previous_content:
+        for line in previous_content.splitlines():
+            if "DASHER_BIND_HOST=" in line:
+                return line.split("DASHER_BIND_HOST=", 1)[1].strip().strip('"')
+    return "0.0.0.0"
 
 
 def _restart_and_check(settings: object, host: str, port: int, previous_content: str | None) -> None:
+    global _bind_in_progress
     attempts = int(getattr(settings, "bind_health_attempts", 10) or 10)
     delay = float(getattr(settings, "bind_health_delay", 1.0) or 1.0)
-    _systemctl(["restart", "dasher-backend.service"])
-    for _attempt in range(attempts):
-        if _health_ok(host, port):
+    try:
+        restarted = _systemctl(["restart", "dasher-backend.service"])
+        restart_ok = restarted is not None and restarted.returncode == 0
+        if restart_ok and _wait_healthy(host, port, attempts, delay):
             return
-        time.sleep(delay)
-    path = _dropin_path(settings)
-    if previous_content is None:
-        path.unlink(missing_ok=True)
-    else:
-        _write_text(path, previous_content)
-    _systemctl(["daemon-reload"])
-    _systemctl(["restart", "dasher-backend.service"])
+        # Roll back: restore previous drop-in, reload, restart, verify old bind.
+        try:
+            path = _dropin_path(settings)
+            if previous_content is None:
+                path.unlink(missing_ok=True)
+            else:
+                _write_text(path, previous_content)
+            reloaded = _systemctl(["daemon-reload"])
+            restarted_old = _systemctl(["restart", "dasher-backend.service"])
+            if reloaded is None or reloaded.returncode != 0 or restarted_old is None or restarted_old.returncode != 0:
+                print("system.bind rollback: systemctl reload/restart failed", file=sys.stderr, flush=True)
+                return
+            old_host = _previous_host(previous_content)
+            if not _wait_healthy(old_host, port, attempts, delay):
+                print(f"system.bind rollback: previous listen address {old_host}:{port} still unhealthy", file=sys.stderr, flush=True)
+        except Exception as exc:  # rollback must never crash the timer thread silently
+            print(f"system.bind rollback failed: {exc!r}", file=sys.stderr, flush=True)
+    finally:
+        with _BIND_GUARD:
+            _bind_in_progress = False
 
 
-def set_bind(settings: object, params: dict, *, schedule_delay: float = 1.0) -> dict:
+def set_bind(settings: object, params: dict, *, schedule_delay: float = 3.0) -> dict:
+    global _bind_in_progress
     host = _validate_host(params.get("host"))
+    with _BIND_GUARD:
+        if _bind_in_progress:
+            raise AgentError("conflict", "a listen address change is already in progress")
+        _bind_in_progress = True
     port_value = getattr(settings, "bind_port", None) or os.getenv("DASHER_BIND_PORT") or 8000
     try:
         port = int(port_value)
@@ -150,6 +196,8 @@ def set_bind(settings: object, params: dict, *, schedule_delay: float = 1.0) -> 
             path.unlink(missing_ok=True)
         else:
             _write_text(path, previous)
+        with _BIND_GUARD:
+            _bind_in_progress = False
         raise AgentError("internal_error", "systemctl daemon-reload failed")
     timer = threading.Timer(schedule_delay, _restart_and_check, args=(settings, host, port, previous))
     timer.daemon = True

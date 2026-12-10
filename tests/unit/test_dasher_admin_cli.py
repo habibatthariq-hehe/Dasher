@@ -118,7 +118,11 @@ class BindAddressCliTest(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.systemd_dir = Path(self.temporary.name) / "systemd"
         self.dropin = self.systemd_dir / "dasher-backend.service.d" / "bind.conf"
-        self.env = {**os.environ, "DASHER_SYSTEMD_DIR": str(self.systemd_dir)}
+        self.env = {
+            **os.environ,
+            "DASHER_SYSTEMD_DIR": str(self.systemd_dir),
+            "DASHER_DB_PATH": str(Path(self.temporary.name) / "bind-cli.db"),
+        }
 
     def tearDown(self):
         self.temporary.cleanup()
@@ -161,11 +165,29 @@ class BindAddressCliTest(unittest.TestCase):
         script.write_text(f'#!/bin/sh\necho "$@" >> {log}\n')
         script.chmod(0o755)
         env = {**self.env, "PATH": f"{fake_bin}:{os.environ['PATH']}"}
-        result = self.run_cli("bind-address", "set", "203.0.113.9", env=env)
+        result = self.run_cli("bind-address", "set", "127.0.0.1", env=env)
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = log.read_text()
         self.assertIn("daemon-reload", calls)
         self.assertIn("restart dasher-backend.service", calls)
+
+
+    def test_set_nonlocal_rejected_and_local_set_audited(self):
+        import sqlite3
+
+        rejected = self.run_cli("bind-address", "set", "203.0.113.9", "--no-restart")
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertFalse(self.dropin.exists())
+
+        accepted = self.run_cli("bind-address", "set", "127.0.0.1", "--no-restart")
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
+        db_path = Path(self.temporary.name) / "bind-cli.db"
+        conn = sqlite3.connect(db_path)
+        try:
+            rows = conn.execute("SELECT action, resource, result FROM audit_logs WHERE action = 'system.bind.cli_set'").fetchall()
+        finally:
+            conn.close()
+        self.assertEqual(rows, [("system.bind.cli_set", "127.0.0.1", "success")])
 
 
 if __name__ == "__main__":

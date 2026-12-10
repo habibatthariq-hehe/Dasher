@@ -59,7 +59,7 @@ class SystemBindTest(unittest.TestCase):
             calls = []
             with patch.object(system_bind, "_local_addresses", return_value={"203.0.113.9"}), \
                     patch.object(system_bind, "_systemctl", side_effect=lambda args: calls.append(list(args)) or _completed()), \
-                    patch.object(system_bind, "_health_ok", side_effect=[False, False, False]):
+                    patch.object(system_bind, "_health_ok", side_effect=[False, False, False, True]):
                 system_bind.set_bind(settings, {"host": "127.0.0.1"}, schedule_delay=0.05)
                 time.sleep(0.6)
             self.assertEqual(path.read_text(), previous)
@@ -73,8 +73,41 @@ class SystemBindTest(unittest.TestCase):
                     patch.object(system_bind, "_systemctl", return_value=_completed()), \
                     patch.object(system_bind, "_health_ok", return_value=True):
                 self.assertEqual(system_bind.set_bind(settings, {"host": "0.0.0.0"}, schedule_delay=0.01)["host"], "0.0.0.0")
+                time.sleep(0.3)
                 self.assertEqual(system_bind.set_bind(settings, {"host": "203.0.113.9"}, schedule_delay=0.01)["host"], "203.0.113.9")
                 time.sleep(0.2)
+
+
+    def test_concurrent_bind_change_conflicts(self):
+        with tempfile.TemporaryDirectory() as base:
+            settings = _settings(base)
+            with patch.object(system_bind, "_local_addresses", return_value={"203.0.113.9"}), \
+                    patch.object(system_bind, "_systemctl", return_value=_completed()), \
+                    patch.object(system_bind, "_health_ok", return_value=True):
+                system_bind.set_bind(settings, {"host": "127.0.0.1"}, schedule_delay=0.3)
+                with self.assertRaises(Exception) as cm:
+                    system_bind.set_bind(settings, {"host": "203.0.113.9"}, schedule_delay=0.01)
+                self.assertEqual(getattr(cm.exception, "code", None), "conflict")
+                time.sleep(0.6)
+
+    def test_restart_failure_rolls_back_even_if_old_process_healthy(self):
+        with tempfile.TemporaryDirectory() as base:
+            settings = _settings(base)
+            path = system_bind._dropin_path(settings)
+            path.parent.mkdir(parents=True)
+            previous = "[Service]\nEnvironment=DASHER_BIND_HOST=203.0.113.9\n"
+            path.write_text(previous)
+            outcomes = [_completed(0), _completed(1), _completed(0), _completed(0)]
+
+            def fake_systemctl(args):
+                return outcomes.pop(0) if outcomes else _completed(0)
+
+            with patch.object(system_bind, "_local_addresses", return_value={"203.0.113.9"}), \
+                    patch.object(system_bind, "_systemctl", side_effect=fake_systemctl), \
+                    patch.object(system_bind, "_health_ok", return_value=True):
+                system_bind.set_bind(settings, {"host": "127.0.0.1"}, schedule_delay=0.05)
+                time.sleep(0.6)
+            self.assertEqual(path.read_text(), previous)
 
 
 if __name__ == "__main__":

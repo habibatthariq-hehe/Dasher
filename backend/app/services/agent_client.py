@@ -23,20 +23,25 @@ def call_agent(operation: str, parameters: dict[str, object] | None = None, time
         connection.settimeout(timeout)
         try:
             connection.connect(agent_settings.socket_path)
-        except OSError as exc:
-            raise AgentError("agent_unavailable", "Dasher agent socket is not available") from exc
-        connection.sendall(json.dumps(payload, separators=(",", ":")).encode("utf-8") + b"\n")
+            connection.sendall(json.dumps(payload, separators=(",", ":")).encode("utf-8") + b"\n")
 
-        buffer = bytearray()
-        while b"\n" not in buffer:
-            chunk = connection.recv(4096)
-            if not chunk:
-                raise AgentError("agent_protocol_error", "agent closed the connection")
-            buffer.extend(chunk)
-            if len(buffer) > MAX_RESPONSE_BYTES:
-                raise AgentError("agent_protocol_error", "agent response exceeds size limit")
+            buffer = bytearray()
+            while b"\n" not in buffer:
+                chunk = connection.recv(4096)
+                if not chunk:
+                    raise AgentError("agent_protocol_error", "agent closed the connection")
+                buffer.extend(chunk)
+                if len(buffer) > MAX_RESPONSE_BYTES:
+                    raise AgentError("agent_protocol_error", "agent response exceeds size limit")
+        except AgentError:
+            raise
+        except (OSError, TimeoutError) as exc:
+            raise AgentError("agent_unavailable", "Dasher agent did not respond in time") from exc
 
-    response = json.loads(bytes(buffer.split(b"\n", 1)[0]))
+    try:
+        response = json.loads(bytes(buffer.split(b"\n", 1)[0]))
+    except ValueError as exc:
+        raise AgentError("agent_protocol_error", "agent response was not valid JSON") from exc
     if response.get("status") != "ok":
         raise AgentError(response.get("code", "agent_error"), response.get("error", "agent request failed"))
     return response.get("result") or {}

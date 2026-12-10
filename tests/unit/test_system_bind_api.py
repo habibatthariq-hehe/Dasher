@@ -87,5 +87,33 @@ class SystemBindApiTest(unittest.TestCase):
         self.assertEqual(r.status_code, 422, r.text)
 
 
+    def test_put_bind_timeout_maps_502_and_success_audits_scheduled(self):
+        from backend.app.core.database import SessionLocal
+        from backend.app.models import AuditLog
+
+        with _patch.object(router_module, "call_agent", side_effect=TimeoutError("timed out")):
+            r = self.client.put("/api/v1/system/bind", json={"host": "127.0.0.1"},
+                                headers={"X-CSRF-Token": self.client.cookies.get("dasher_csrf")})
+        self.assertEqual(r.status_code, 502, r.text)
+
+        with _patch.object(router_module, "call_agent", return_value={"host": "127.0.0.1", "port": 8000, "restarting": True}):
+            r = self.client.put("/api/v1/system/bind", json={"host": "127.0.0.1"},
+                                headers={"X-CSRF-Token": self.client.cookies.get("dasher_csrf")})
+        self.assertEqual(r.status_code, 200, r.text)
+        db = SessionLocal()
+        try:
+            rows = db.query(AuditLog).filter(AuditLog.action == "system.bind.update").order_by(AuditLog.created_at.desc()).all()
+            self.assertTrue(rows)
+            self.assertEqual(rows[0].result, "scheduled")
+        finally:
+            db.close()
+
+    def test_put_bind_conflict_maps_409(self):
+        with _patch.object(router_module, "call_agent", side_effect=AgentError("conflict", "change in progress")):
+            r = self.client.put("/api/v1/system/bind", json={"host": "127.0.0.1"},
+                                headers={"X-CSRF-Token": self.client.cookies.get("dasher_csrf")})
+        self.assertEqual(r.status_code, 409, r.text)
+
+
 if __name__ == "__main__":
     unittest.main()

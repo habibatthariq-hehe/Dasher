@@ -131,7 +131,10 @@ export default function AdministrationPage() {
     const port = systemBind.data?.port ?? 8000;
     if (!host) return;
     const url = `http://${host}:${port}`;
-    if (window.confirm(`Change the backend listen address to ${host}:${port}? The backend will restart and this connection will drop. Reconnect at ${url}`)) {
+    const loopbackNote = host === '127.0.0.1' || host === '::1'
+      ? ' Note: 127.0.0.1 is this server itself; from another machine reach it through your reverse proxy or an SSH tunnel.'
+      : '';
+    if (window.confirm(`Change the backend listen address to ${host}:${port}? The backend will restart and this connection will drop. Reconnect at ${url}.${loopbackNote}`)) {
       bindMutation.mutate(host);
     }
   };
@@ -296,17 +299,20 @@ export default function AdministrationPage() {
               Current listen address:{' '}
               <code className="font-mono">{systemBind.data ? `${systemBind.data.host}:${systemBind.data.port}` : 'loading…'}</code>
             </p>
+            {systemBind.error instanceof Error && (
+              <Banner tone="error">Could not load current listen address: {systemBind.error.message}</Banner>
+            )}
             <div className="space-y-2">
               <label className="flex items-center gap-2 text-sm text-slate-300">
-                <input type="radio" name="bind-preset" checked={bindPreset === 'all'} onChange={() => setBindPreset('all')} />
+                <input type="radio" name="bind-preset" disabled={!systemBind.data || bindMutation.isPending} checked={bindPreset === 'all'} onChange={() => setBindPreset('all')} />
                 All interfaces (0.0.0.0)
               </label>
               <label className="flex items-center gap-2 text-sm text-slate-300">
-                <input type="radio" name="bind-preset" checked={bindPreset === 'loopback'} onChange={() => setBindPreset('loopback')} />
+                <input type="radio" name="bind-preset" disabled={!systemBind.data || bindMutation.isPending} checked={bindPreset === 'loopback'} onChange={() => setBindPreset('loopback')} />
                 Loopback only (127.0.0.1, reachable remotely only through a reverse proxy or SSH tunnel)
               </label>
               <label className="flex items-center gap-2 text-sm text-slate-300">
-                <input type="radio" name="bind-preset" checked={bindPreset === 'specific'} onChange={() => setBindPreset('specific')} />
+                <input type="radio" name="bind-preset" disabled={!systemBind.data || bindMutation.isPending} checked={bindPreset === 'specific'} onChange={() => setBindPreset('specific')} />
                 Specific interface
               </label>
               <label className="block text-sm text-slate-300">
@@ -315,7 +321,7 @@ export default function AdministrationPage() {
                   disabled={bindPreset !== 'specific'}
                   onChange={(event) => setBindInterface(event.target.value)}>
                   {bindInterfaces.filter((entry) => entry.addresses.some((a) => a.family === 'inet')).map((entry) => (
-                    <option key={entry.name} value={entry.name}>{entry.name}</option>
+                    <option key={entry.name} value={entry.name}>{entry.name} ({primaryIpv4(entry.name)})</option>
                   ))}
                 </select>
               </label>

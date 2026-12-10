@@ -65,7 +65,7 @@ class PackagingTest(unittest.TestCase):
         self.assertIn("-/etc/systemd/system", agent)
         self.assertIn("Environment=DASHER_BIND_PORT=8000", agent)
         # The agent health-checks the backend over TCP after a bind restart.
-        self.assertIn("AF_INET", agent)
+        self.assertIn("AF_INET AF_INET6", agent)
 
     def test_agent_runtime_directory_recreated_on_boot(self):
         # /run is tmpfs: postinst-created /run/dasher-manager vanishes on reboot,
