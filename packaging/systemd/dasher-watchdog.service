@@ -1,0 +1,21 @@
+[Unit]
+Description=Dasher Manager watchdog health check
+Documentation=https://github.com/dasher-manager/dasher-manager
+After=network.target dasher-agent.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/usr/lib/dasher-manager
+Environment=PYTHONUNBUFFERED=1
+Environment=DASHER_WATCHDOG_LOG=/var/log/dasher-manager/watchdog.log
+ExecStart=/usr/lib/dasher-manager/venv/bin/python -m backend.app.agent.watchdog
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/log/dasher-manager
+ReadOnlyPaths=/usr/lib/dasher-manager /etc/dasher-manager /etc/wireguard
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
