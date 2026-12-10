@@ -1,0 +1,11 @@
+# Dasher Manager behind Caddy with automatic HTTPS.
+# Prerequisite: backend bound to loopback only (Administration > Backend
+# Listen Address > Loopback, or dasher-admin bind-address set 127.0.0.1),
+# with DASHER_REQUIRE_HTTPS=true, DASHER_COOKIE_SECURE=true and
+# DASHER_TRUSTED_PROXY=127.0.0.1 in the backend environment.
+# Replace the site address with your domain; Caddy obtains and renews
+# certificates automatically and sets X-Forwarded-* headers itself.
+
+your-domain.example {
+    reverse_proxy 127.0.0.1:8000
+}

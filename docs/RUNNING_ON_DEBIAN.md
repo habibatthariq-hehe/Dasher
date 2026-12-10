@@ -252,6 +252,22 @@ sudo dasher-admin bind-address set <ip>   # write drop-in and restart backend
 sudo dasher-admin bind-address reset      # remove drop-in, back to 0.0.0.0 default
 ```
 
+### Reverse proxy with HTTPS (recommended for any non-LAN exposure)
+
+Put nginx or Caddy in front of a loopback-only backend. Example configs are packaged at `packaging/proxy/nginx-dasher.conf` and `packaging/proxy/Caddyfile`. The backend environment for the proxied deployment is:
+
+```ini
+[Service]
+Environment=DASHER_BIND_HOST=127.0.0.1
+Environment=DASHER_REQUIRE_HTTPS=true
+Environment=DASHER_COOKIE_SECURE=true
+Environment=DASHER_TRUSTED_PROXY=127.0.0.1
+Environment=DASHER_ENABLE_DOCS=false
+Environment=DASHER_ENABLE_METRICS=false
+```
+
+Set those via a backend drop-in (`sudo systemctl edit dasher-backend`), daemon-reload and restart. `DASHER_TRUSTED_PROXY` lists the proxy IPs/CIDRs whose `X-Forwarded-Proto`/`X-Forwarded-For` headers are honored (used for the HTTPS requirement, login rate limiting, and audit client IPs); it is empty (trust nothing) by default, so a directly reachable backend cannot be spoofed with forwarded headers when bound to loopback. Verify: `curl -k https://<host>/` serves Dasher, `http://` redirects to HTTPS, and `http://<host>:8000` is unreachable from another machine.
+
 ## 12. Troubleshooting
 
 | Symptom | Check |

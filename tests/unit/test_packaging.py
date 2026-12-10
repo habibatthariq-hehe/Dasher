@@ -74,6 +74,14 @@ class PackagingTest(unittest.TestCase):
         agent = (ROOT / "packaging" / "systemd" / "dasher-agent.service").read_text()
         self.assertIn("RuntimeDirectory=dasher-manager", agent)
 
+    def test_proxy_examples_present(self):
+        nginx = (ROOT / "packaging" / "proxy" / "nginx-dasher.conf").read_text()
+        self.assertIn("proxy_pass http://127.0.0.1:8000;", nginx)
+        self.assertIn("proxy_set_header X-Forwarded-Proto $scheme;", nginx)
+        self.assertIn("proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;", nginx)
+        caddy = (ROOT / "packaging" / "proxy" / "Caddyfile").read_text()
+        self.assertIn("reverse_proxy 127.0.0.1:8000", caddy)
+
     def test_staged_tree_layout(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = stage(Path(tmp) / "package")
