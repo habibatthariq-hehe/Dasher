@@ -10,7 +10,10 @@ from backend.app.agent.operations import system_bind
 
 
 def _settings(base):
-    return SimpleNamespace(systemd_system_dir=str(Path(base) / "systemd"), bind_port=8000)
+    return SimpleNamespace(
+        systemd_system_dir=str(Path(base) / "systemd"), bind_port=8000,
+        bind_health_attempts=3, bind_health_delay=0.01,
+    )
 
 
 def _completed(rc=0):
@@ -56,9 +59,9 @@ class SystemBindTest(unittest.TestCase):
             calls = []
             with patch.object(system_bind, "_local_addresses", return_value={"203.0.113.9"}), \
                     patch.object(system_bind, "_systemctl", side_effect=lambda args: calls.append(list(args)) or _completed()), \
-                    patch.object(system_bind, "_health_ok", side_effect=[False, False, False, False, False, True]):
+                    patch.object(system_bind, "_health_ok", side_effect=[False, False, False]):
                 system_bind.set_bind(settings, {"host": "127.0.0.1"}, schedule_delay=0.05)
-                time.sleep(3.2)
+                time.sleep(0.6)
             self.assertEqual(path.read_text(), previous)
             restarts = [c for c in calls if c == ["restart", "dasher-backend.service"]]
             self.assertGreaterEqual(len(restarts), 2)

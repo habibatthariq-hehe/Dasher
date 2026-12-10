@@ -118,11 +118,13 @@ def _health_ok(host: str, port: int) -> bool:
 
 
 def _restart_and_check(settings: object, host: str, port: int, previous_content: str | None) -> None:
+    attempts = int(getattr(settings, "bind_health_attempts", 10) or 10)
+    delay = float(getattr(settings, "bind_health_delay", 1.0) or 1.0)
     _systemctl(["restart", "dasher-backend.service"])
-    for _attempt in range(5):
+    for _attempt in range(attempts):
         if _health_ok(host, port):
             return
-        time.sleep(0.5)
+        time.sleep(delay)
     path = _dropin_path(settings)
     if previous_content is None:
         path.unlink(missing_ok=True)
