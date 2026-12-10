@@ -61,6 +61,12 @@ describe('Administration backend listen address', () => {
     await waitFor(() => expect(api.updateBackendBind).toHaveBeenCalledWith('127.0.0.1'));
   });
 
+  it('shows an error when the current bind cannot be loaded', async () => {
+    vi.mocked(api.backendBind).mockRejectedValue(new Error('boom'));
+    renderPage();
+    expect(await screen.findByText(/Could not load current listen address/)).toBeTruthy();
+  });
+
   it('specific interface preset submits its primary IPv4', async () => {
     vi.mocked(api.updateBackendBind).mockResolvedValue({ host: '192.168.1.10', port: 8000, restarting: true } as never);
     vi.spyOn(window, 'confirm').mockReturnValue(true);
