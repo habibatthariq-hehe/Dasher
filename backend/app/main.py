@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from .api.v1.router import router as v1_router
 from .core.config import settings
 from .core.database import init_database
+from .core.proxy import effective_scheme
 from .services import monitoring
 
 MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
@@ -33,8 +34,9 @@ app.include_router(v1_router, prefix=settings.api_prefix)
 
 @app.middleware("http")
 async def security_middleware(request, call_next):
-    forwarded = request.headers.get("x-forwarded-proto", "").lower()
-    if settings.require_https and request.url.scheme != "https" and forwarded != "https":
+    peer = request.client.host if request.client else None
+    scheme = effective_scheme(request.headers, peer, settings.trusted_proxies, request.url.scheme)
+    if settings.require_https and scheme != "https":
         return JSONResponse(status_code=403, content={"detail": "HTTPS required"})
 
     uses_cookie = bool(request.cookies.get(settings.session_cookie))

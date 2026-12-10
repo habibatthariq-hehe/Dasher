@@ -239,7 +239,14 @@ def record_audit(
     request: Request | None = None,
     user_id=None,
 ) -> None:
-    ip_address = request.client.host if request is not None and request.client else None
+    if request is not None:
+        from ..core import config as _core_config
+        from ..core.proxy import effective_client_ip
+
+        _peer = request.client.host if request.client else None
+        ip_address = effective_client_ip(request.headers, _peer, _core_config.settings.trusted_proxies)
+    else:
+        ip_address = None
     user_agent = request.headers.get("user-agent", "")[:512] if request is not None else None
     db.add(AuditLog(
         user_id=user_id,

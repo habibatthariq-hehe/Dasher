@@ -65,7 +65,11 @@ def _user_out(user: User) -> dict:
 
 
 def _client_ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+    from ...core import config as _core_config
+    from ...core.proxy import effective_client_ip
+
+    peer = request.client.host if request.client else None
+    return effective_client_ip(request.headers, peer, _core_config.settings.trusted_proxies)
 
 
 def _rate_limit(request: Request, label: str, username: str) -> None:
