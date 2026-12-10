@@ -506,6 +506,17 @@ export interface WireRouterInterfaceUpdate {
   routes?: string[];
 }
 
+export interface BackendBind {
+  host: string;
+  port: number;
+  addresses: Array<{
+    name: string;
+    state: string;
+    mac?: string;
+    addresses: Array<{ family: string; address: string; prefixlen: number }>;
+  }>;
+}
+
 export interface WireRouterSettings {
   endpoint: string | null;
   dns_primary: string | null;

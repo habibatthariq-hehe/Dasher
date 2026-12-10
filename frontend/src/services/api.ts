@@ -1,5 +1,6 @@
 import type {
   ApiTokenCreated,
+  BackendBind,
   ApiTokenRecord,
   AuditLogRecord,
   CpuMetrics,
@@ -160,6 +161,12 @@ export const api = {
       `/audit/logs?limit=${limit}&offset=${offset}${action ? `&action=${encodeURIComponent(action)}` : ''}`,
     ),
   settings: () => request<{ settings: SettingsRecord[] }>('/settings'),
+  backendBind: () => request<BackendBind>('/system/bind'),
+  updateBackendBind: (host: string) =>
+    request<{ host: string; port: number; restarting: boolean }>('/system/bind', {
+      method: 'PUT',
+      body: JSON.stringify({ host }),
+    }),
   updateSetting: (key: string, value: Record<string, unknown>) =>
     request<{ key: string; value: Record<string, unknown> }>('/settings', {
       method: 'PATCH',

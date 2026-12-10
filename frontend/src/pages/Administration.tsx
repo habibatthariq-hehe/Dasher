@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Banner, Card, Field, inputClass, Button, IconButton } from '../components/Ui';
 import { ErrorState, Loading } from '../components/Status';
@@ -24,6 +24,8 @@ export default function AdministrationPage() {
   const [settingKey, setSettingKey] = useState('');
   const [settingValue, setSettingValue] = useState('{}');
   const [passwordMessage, setPasswordMessage] = useState('');
+  const [bindPreset, setBindPreset] = useState<'all' | 'loopback' | 'specific'>('all');
+  const [bindInterface, setBindInterface] = useState('');
 
   const users = useQuery({ queryKey: ['admin-users'], queryFn: api.users, enabled: user?.role === 'Administrator' });
   const sessions = useQuery({ queryKey: ['admin-sessions'], queryFn: api.sessions, enabled: user?.role === 'Administrator' });
@@ -34,6 +36,21 @@ export default function AdministrationPage() {
     enabled: user?.role === 'Administrator',
   });
   const settings = useQuery({ queryKey: ['admin-settings'], queryFn: api.settings, enabled: user?.role === 'Administrator' });
+  const systemBind = useQuery({ queryKey: ['admin-system-bind'], queryFn: api.backendBind, enabled: user?.role === 'Administrator' });
+
+  useEffect(() => {
+    const bind = systemBind.data;
+    if (!bind) return;
+    if (bind.host === '127.0.0.1' || bind.host === '::1') {
+      setBindPreset('loopback');
+    } else if (bind.host === '0.0.0.0' || bind.host === '::') {
+      setBindPreset('all');
+    } else {
+      setBindPreset('specific');
+      const match = bind.addresses.find((entry) => entry.addresses.some((a) => a.address === bind.host));
+      if (match) setBindInterface(match.name);
+    }
+  }, [systemBind.data]);
 
   const refresh = (keys: string[][]) => {
     for (const key of keys) {
@@ -95,6 +112,29 @@ export default function AdministrationPage() {
       refresh([['admin-settings']]);
     },
   });
+
+  const bindInterfaces = systemBind.data?.addresses ?? [];
+  const primaryIpv4 = (name: string) =>
+    bindInterfaces.find((entry) => entry.name === name)?.addresses.find((a) => a.family === 'inet')?.address ?? '';
+  const selectedBindHost =
+    bindPreset === 'all' ? '0.0.0.0' :
+    bindPreset === 'loopback' ? '127.0.0.1' :
+    primaryIpv4(bindInterface || bindInterfaces.find((e) => e.addresses.some((a) => a.family === 'inet'))?.name || '');
+
+  const bindMutation = useMutation({
+    mutationFn: (host: string) => api.updateBackendBind(host),
+    onSuccess: () => refresh([['admin-system-bind']]),
+  });
+
+  const saveBind = () => {
+    const host = selectedBindHost;
+    const port = systemBind.data?.port ?? 8000;
+    if (!host) return;
+    const url = `http://${host}:${port}`;
+    if (window.confirm(`Change the backend listen address to ${host}:${port}? The backend will restart and this connection will drop. Reconnect at ${url}`)) {
+      bindMutation.mutate(host);
+    }
+  };
 
   if (user?.role !== 'Administrator') {
     return <ErrorState message="Administrator access is required for this page." />;
@@ -247,6 +287,61 @@ export default function AdministrationPage() {
             </Button>
             {settingMutation.error instanceof Error && <Banner tone="error">{settingMutation.error.message}</Banner>}
             {settingMutation.isSuccess && <Banner tone="success">Setting saved.</Banner>}
+          </div>
+        </Card>
+
+        <Card title="Backend Listen Address" subtitle="Where the webapp backend listens; applies immediately and persists across reboot">
+          <div className="space-y-3">
+            <p className="text-sm text-slate-300">
+              Current listen address:{' '}
+              <code className="font-mono">{systemBind.data ? `${systemBind.data.host}:${systemBind.data.port}` : 'loading…'}</code>
+            </p>
+            <div className="space-y-2">
+              <label className="flex items-center gap-2 text-sm text-slate-300">
+                <input type="radio" name="bind-preset" checked={bindPreset === 'all'} onChange={() => setBindPreset('all')} />
+                All interfaces (0.0.0.0)
+              </label>
+              <label className="flex items-center gap-2 text-sm text-slate-300">
+                <input type="radio" name="bind-preset" checked={bindPreset === 'loopback'} onChange={() => setBindPreset('loopback')} />
+                Loopback only (127.0.0.1, reachable remotely only through a reverse proxy or SSH tunnel)
+              </label>
+              <label className="flex items-center gap-2 text-sm text-slate-300">
+                <input type="radio" name="bind-preset" checked={bindPreset === 'specific'} onChange={() => setBindPreset('specific')} />
+                Specific interface
+              </label>
+              <label className="block text-sm text-slate-300">
+                Interface
+                <select aria-label="Interface" className={inputClass} value={bindInterface}
+                  disabled={bindPreset !== 'specific'}
+                  onChange={(event) => setBindInterface(event.target.value)}>
+                  {bindInterfaces.filter((entry) => entry.addresses.some((a) => a.family === 'inet')).map((entry) => (
+                    <option key={entry.name} value={entry.name}>{entry.name}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {selectedBindHost && (
+              <p className="text-xs text-slate-400">
+                New address after saving: <code className="font-mono">http://{selectedBindHost}:{systemBind.data?.port ?? 8000}</code>
+              </p>
+            )}
+            <Button
+              variant="primary"
+              disabled={!systemBind.data || !selectedBindHost || bindMutation.isPending}
+              onClick={saveBind}
+            >
+              Save listen address
+            </Button>
+            {bindMutation.error instanceof Error && <Banner tone="error">{bindMutation.error.message}</Banner>}
+            {bindMutation.isSuccess && (
+              <Banner tone="success">
+                Listen address change submitted. The backend is restarting; reconnect at the new address.
+              </Banner>
+            )}
+            <p className="text-xs text-slate-500">
+              If the web UI becomes unreachable, recover from a server terminal with:{' '}
+              <code className="font-mono">sudo dasher-admin bind-address reset</code>
+            </p>
           </div>
         </Card>
 
