@@ -194,8 +194,10 @@ def _retained_dir(settings: object) -> Path:
 
 
 def _retain_backup(settings: object, backup_path, *, action: str, interface: str, resource: str = "",
-                   sidecar_text: str | None = None, boot_persistent=None):
+                   sidecar_text: str | None = None, boot_persistent=None,
+                   kernel_present=None, link_up=None):
     """Move a transient .bak into the retained rollback store (best effort)."""
+    dest = None
     try:
         directory = _retained_dir(settings)
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -208,6 +210,8 @@ def _retain_backup(settings: object, backup_path, *, action: str, interface: str
         dest = directory / f"{stamp}-{interface}-{uuid.uuid4().hex[:8]}.bak"
         shutil.move(str(backup_path), str(dest))
         dest.chmod(0o600)
+        import hashlib
+
         meta = {
             "id": dest.stem,
             "created_at": created_at.isoformat(),
@@ -216,15 +220,41 @@ def _retain_backup(settings: object, backup_path, *, action: str, interface: str
             "resource": resource,
             "sidecar": sidecar_text,
             "boot_persistent": boot_persistent,
+            "kernel_present": kernel_present,
+            "link_up": link_up,
+            "checksum": hashlib.sha256(dest.read_bytes()).hexdigest(),
         }
         dest.with_suffix(".json").write_text(json.dumps(meta), encoding="utf-8")
+        _prune_retained(settings, interface)
         return meta
     except OSError:
+        for candidate in (dest, Path(backup_path) if backup_path else None):
+            try:
+                if candidate is not None:
+                    candidate.unlink(missing_ok=True)
+                    candidate.with_suffix(".json").unlink(missing_ok=True)
+            except OSError:
+                pass
+        return None
+
+
+def _prune_retained(settings: object, interface: str, keep: int = 20) -> None:
+    directory = _retained_dir(settings)
+    metas: list[tuple[str, Path, Path]] = []
+    for meta_path in directory.glob("*.json"):
         try:
-            Path(backup_path).unlink(missing_ok=True)
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(meta, dict) and meta.get("interface") == interface and meta.get("id"):
+            metas.append((meta.get("created_at") or "", meta_path, directory / f"{meta['id']}.bak"))
+    metas.sort(key=lambda item: item[0], reverse=True)
+    for _created, meta_path, bak_path in metas[keep:]:
+        try:
+            meta_path.unlink(missing_ok=True)
+            bak_path.unlink(missing_ok=True)
         except OSError:
             pass
-        return None
 
 
 def _load_backup_meta(settings: object, backup_id: object):
@@ -239,6 +269,19 @@ def _load_backup_meta(settings: object, backup_id: object):
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise AgentError("internal_error", "backup metadata is corrupt") from exc
+    if not isinstance(meta, dict) or meta.get("id") != backup_id:
+        raise AgentError("internal_error", "backup metadata is corrupt")
+    expected_checksum = meta.get("checksum")
+    if expected_checksum:
+        import hashlib
+        import hmac
+
+        try:
+            actual = hashlib.sha256(bak_path.read_bytes()).hexdigest()
+        except OSError as exc:
+            raise AgentError("internal_error", "backup content is unreadable") from exc
+        if not hmac.compare_digest(str(expected_checksum), actual):
+            raise AgentError("internal_error", "backup content checksum mismatch")
     return meta, bak_path
 
 
@@ -269,11 +312,25 @@ def _rollback_apply_inner(settings: object, meta: dict, bak_path: Path) -> dict:
     conf = conf_path(settings, name)
     retained_text = bak_path.read_text(encoding="utf-8")
     current_text = conf.read_text(encoding="utf-8") if conf.exists() else None
+    if current_text is None and meta.get("action") != "interface.delete":
+        raise AgentError(
+            "conflict",
+            "interface no longer exists; only a delete rollback can recreate it",
+        )
     sidecar_path = _sidecar_path(settings, name)
     current_sidecar = sidecar_path.read_text(encoding="utf-8") if sidecar_path.exists() else None
     boot_before = _read_sidecar(settings, name).get("boot_persistent", True) if current_text is not None else None
     was_present = _kernel_present(name) if current_text is not None else False
+    was_up = _link_is_up(name) if was_present else False
+    current_routing = bool(_read_sidecar(settings, name).get("routing_enabled", False)) if current_text is not None else False
+    restored_routing = False
+    if meta.get("sidecar"):
+        try:
+            restored_routing = bool(json.loads(str(meta["sidecar"])).get("routing_enabled", False))
+        except ValueError:
+            restored_routing = False
     transient = backup(conf) if current_text is not None else None
+    boot_applied = None
     try:
         if current_text is None:
             write_atomic(conf, retained_text, mode=0o600)
@@ -284,22 +341,27 @@ def _rollback_apply_inner(settings: object, meta: dict, bak_path: Path) -> dict:
         else:
             write_atomic(sidecar_path, str(meta["sidecar"]), mode=0o600)
         if meta.get("boot_persistent") is True:
-            _enable_boot_persistence(settings, name)
+            boot_applied = _enable_boot_persistence(settings, name)
         elif meta.get("boot_persistent") is False:
             _disable_boot_persistence(settings, name)
+            boot_applied = True
         if current_text is None:
             _interface_start_inner(settings, {"interface_id": name})
+            if meta.get("link_up") is False:
+                _run_ip(["link", "set", "dev", name, "down"])
         elif was_present:
             _apply_syncconf(name, conf)
             _restore_kernel_address_mtu(name, retained_text)
             if not _verify(name):
                 raise AgentError("internal_error", "wg verify failed after rollback")
-            if _read_sidecar(settings, name).get("routing_enabled"):
+            if meta.get("link_up") is False:
+                _run_ip(["link", "set", "dev", name, "down"])
+            if restored_routing or current_routing:
                 _apply_datapath(settings)
         else:
             if parse_wg(conf.read_text(encoding="utf-8")).find_interface() is None:
                 raise AgentError("internal_error", "wg config read-back failed after rollback")
-            if _read_sidecar(settings, name).get("routing_enabled"):
+            if restored_routing or current_routing:
                 _apply_datapath(settings)
     except Exception:
         if current_text is None:
@@ -319,11 +381,28 @@ def _rollback_apply_inner(settings: object, meta: dict, bak_path: Path) -> dict:
             if was_present:
                 _reapply_original(conf, restore_runtime=True)
                 _restore_kernel_address_mtu(name, current_text)
-        raise
-    finally:
+                if not was_up:
+                    _run_ip(["link", "set", "dev", name, "down"])
+        if current_routing or restored_routing:
+            try:
+                _apply_datapath(settings)
+            except Exception:
+                pass
         if transient is not None:
             transient.unlink(missing_ok=True)
-    return {"backup_id": meta.get("id"), "interface_id": name, "rolled_back": True}
+        raise
+    if transient is not None:
+        _retain_backup(
+            settings, transient, action="rollback.restore", interface=name,
+            resource=str(meta.get("id") or ""), sidecar_text=current_sidecar,
+            boot_persistent=boot_before, kernel_present=was_present, link_up=was_up,
+        )
+    return {
+        "backup_id": meta.get("id"),
+        "interface_id": name,
+        "rolled_back": True,
+        "boot_persistent_applied": boot_applied,
+    }
 
 
 def rollback_apply(settings: object, params: dict) -> dict:
@@ -515,6 +594,11 @@ def _kernel_present(interface: str) -> bool:
     return result is not None and result.returncode == 0 and bool((result.stdout or "").strip())
 
 
+def _live_state(interface: str) -> tuple[bool, bool]:
+    present = _kernel_present(interface)
+    return present, (_link_is_up(interface) if present else False)
+
+
 def _apply_peer_change(interface: str, conf: Path) -> None:
     """Apply a peer config change to the kernel, or config-only when stopped."""
     if _kernel_present(interface):
@@ -703,6 +787,7 @@ def _interface_update_inner(settings: object, params: dict) -> dict:
     original_sidecar = sidecar_path.read_text(encoding="utf-8") if sidecar_path.exists() else None
 
     original_text = conf.read_text(encoding="utf-8")
+    live_present_before, live_up_before = _live_state(name)
     backup_path = backup(conf)
     datapath_summary = None
     boot_applied = False
@@ -761,7 +846,8 @@ def _interface_update_inner(settings: object, params: dict) -> dict:
         backup_path.unlink(missing_ok=True)
         raise
     _retain_backup(settings, backup_path, action="interface.update", interface=name, resource=name,
-                   sidecar_text=original_sidecar, boot_persistent=base_sidecar.get("boot_persistent", True))
+                   sidecar_text=original_sidecar, boot_persistent=base_sidecar.get("boot_persistent", True),
+                   kernel_present=live_present_before, link_up=live_up_before)
     public = _public_from_private(_read_private_key(conf))
     return {
         "interface_id": name,
@@ -837,6 +923,7 @@ def _interface_delete_inner(settings: object, params: dict) -> dict:
     was_routing = bool(_read_sidecar(settings, name).get("routing_enabled", False))
     was_boot = bool(_read_sidecar(settings, name).get("boot_persistent", True))
     was_present = _kernel_present(name)
+    was_up = _link_is_up(name) if was_present else False
     original_text = conf.read_text(encoding="utf-8")
     backup_path = backup(conf)
     # Safe delete: no `wg-quick down` (runs config hooks/shell + hardcodes /etc/wireguard). Use ip link del.
@@ -871,7 +958,8 @@ def _interface_delete_inner(settings: object, params: dict) -> dict:
         backup_path.unlink(missing_ok=True)
         raise
     _retain_backup(settings, backup_path, action="interface.delete", interface=name, resource=name,
-                   sidecar_text=original_sidecar, boot_persistent=was_boot)
+                   sidecar_text=original_sidecar, boot_persistent=was_boot,
+                   kernel_present=was_present, link_up=was_up)
     return {"interface_id": name, "name": name, "deleted": True, "routing_enabled": was_routing}
 
 
@@ -979,6 +1067,7 @@ def _peer_create_inner(settings: object, params: dict) -> dict:
     sidecar_before = _sidecar_path(settings, conf.stem)
     sidecar_text_before = sidecar_before.read_text(encoding="utf-8") if sidecar_before.exists() else None
     boot_before = _read_sidecar(settings, conf.stem).get("boot_persistent", True)
+    live_present_before, live_up_before = _live_state(conf.stem)
     backup_path = backup(conf)
     try:
         cfg.add_peer(peer)
@@ -992,7 +1081,8 @@ def _peer_create_inner(settings: object, params: dict) -> dict:
             backup_path.unlink(missing_ok=True)
         raise
     _retain_backup(settings, backup_path, action="peer.create", interface=conf.stem, resource=public_key,
-                   sidecar_text=sidecar_text_before, boot_persistent=boot_before)
+                   sidecar_text=sidecar_text_before, boot_persistent=boot_before,
+                   kernel_present=live_present_before, link_up=live_up_before)
     return {
         "peer_id": public_key,
         "public_key": public_key,
@@ -1036,6 +1126,7 @@ def _peer_update_inner(settings: object, params: dict) -> dict:
     sidecar_before = _sidecar_path(settings, conf.stem)
     sidecar_text_before = sidecar_before.read_text(encoding="utf-8") if sidecar_before.exists() else None
     boot_before = _read_sidecar(settings, conf.stem).get("boot_persistent", True)
+    live_present_before, live_up_before = _live_state(conf.stem)
     backup_path = backup(conf)
     try:
         cfg.update_peer(peer_id, **fields)
@@ -1049,7 +1140,8 @@ def _peer_update_inner(settings: object, params: dict) -> dict:
             backup_path.unlink(missing_ok=True)
         raise
     _retain_backup(settings, backup_path, action="peer.update", interface=conf.stem, resource=peer_id,
-                   sidecar_text=sidecar_text_before, boot_persistent=boot_before)
+                   sidecar_text=sidecar_text_before, boot_persistent=boot_before,
+                   kernel_present=live_present_before, link_up=live_up_before)
     updated = cfg.find_peer(peer_id)
     return {
         "peer_id": peer_id,
@@ -1072,6 +1164,7 @@ def _peer_delete_inner(settings: object, params: dict) -> dict:
     sidecar_before = _sidecar_path(settings, conf.stem)
     sidecar_text_before = sidecar_before.read_text(encoding="utf-8") if sidecar_before.exists() else None
     boot_before = _read_sidecar(settings, conf.stem).get("boot_persistent", True)
+    live_present_before, live_up_before = _live_state(conf.stem)
     backup_path = backup(conf)
     try:
         cfg.remove_peer(peer_id)
@@ -1085,7 +1178,8 @@ def _peer_delete_inner(settings: object, params: dict) -> dict:
             backup_path.unlink(missing_ok=True)
         raise
     _retain_backup(settings, backup_path, action="peer.delete", interface=conf.stem, resource=peer_id,
-                   sidecar_text=sidecar_text_before, boot_persistent=boot_before)
+                   sidecar_text=sidecar_text_before, boot_persistent=boot_before,
+                   kernel_present=live_present_before, link_up=live_up_before)
     return {"peer_id": peer_id, "interface_id": conf.stem, "deleted": True}
 
 
@@ -1180,6 +1274,7 @@ def _client_profile_create_inner(settings: object, params: dict) -> dict:
     sidecar_before = _sidecar_path(settings, conf.stem)
     sidecar_text_before = sidecar_before.read_text(encoding="utf-8") if sidecar_before.exists() else None
     boot_before = _read_sidecar(settings, conf.stem).get("boot_persistent", True)
+    live_present_before, live_up_before = _live_state(conf.stem)
     backup_path = backup(conf)
     try:
         cfg.add_peer(WgPeer(public_key=client_public, allowed_ips=tunnel_addresses, name=name))
@@ -1193,7 +1288,8 @@ def _client_profile_create_inner(settings: object, params: dict) -> dict:
             backup_path.unlink(missing_ok=True)
         raise
     _retain_backup(settings, backup_path, action="client_profile.create", interface=conf.stem, resource=client_public,
-                   sidecar_text=sidecar_text_before, boot_persistent=boot_before)
+                   sidecar_text=sidecar_text_before, boot_persistent=boot_before,
+                   kernel_present=live_present_before, link_up=live_up_before)
 
     if mode == "full":
         mode_networks = list(exclusions) + ["0.0.0.0/0"]

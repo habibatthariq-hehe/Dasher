@@ -57,7 +57,7 @@ export default function WireRouterConfigHistoryPage() {
                       <td className="py-2 pr-4">
                         <button type="button" className="text-indigo-300 hover:underline" disabled={rollbackMut.isPending}
                           onClick={() => {
-                            if (window.confirm(`Roll ${backup.interface} back to the backup from ${backup.created_at ?? ''}? Current WireGuard config for this interface will be replaced.`)) {
+                            if (window.confirm(`Roll ${backup.interface} back to the backup from ${backup.created_at ?? ''}? Current WireGuard config for this interface will be replaced. A delete rollback recreates and starts the interface; other rollbacks restore its previous up/down state.`)) {
                               rollbackMut.mutate(backup.id);
                             }
                           }}>

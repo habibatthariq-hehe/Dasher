@@ -1178,6 +1178,70 @@ class RetainedRollbackTest(unittest.TestCase):
                 rollback_apply(settings, {"backup_id": "20260101T000000000000Z-wg0-deadbeef"})
             self.assertEqual(cm.exception.code, "not_found")
 
+    def test_rollback_to_routing_disabled_regenerates_datapath(self):
+        from unittest.mock import Mock
+
+        from backend.app.agent.operations import wirerouter_crud as crud
+        from backend.app.agent.operations.wirerouter_crud import rollback_apply, rollback_list
+
+        with tempfile.TemporaryDirectory() as d:
+            settings = self._settings_with_backups(d)
+            Path(settings.wireguard_dir).mkdir(parents=True)
+            with patch.object(wireguard, "_run", side_effect=_lifecycle_run_factory()):
+                interface_create(settings, {"name": "wg0", "address": "10.8.0.1/24", "boot_persistent": False})
+                interface_update(settings, {"interface_id": "wg0", "routing_enabled": True, "routes": []})
+                entry = rollback_list(settings)["backups"][0]
+                spy = Mock(return_value={"egress": "eth0", "interfaces": []})
+                with patch.object(crud, "_apply_datapath", side_effect=spy):
+                    rollback_apply(settings, {"backup_id": entry["id"]})
+            self.assertTrue(spy.called)
+
+    def test_peer_backup_rollback_on_deleted_interface_conflicts(self):
+        from backend.app.agent.operations.wirerouter_crud import rollback_apply, rollback_list
+
+        with tempfile.TemporaryDirectory() as d:
+            settings = self._settings_with_backups(d)
+            Path(settings.wireguard_dir).mkdir(parents=True)
+            conf = Path(settings.wireguard_dir) / "wg0.conf"
+            with patch.object(wireguard, "_run", side_effect=_lifecycle_run_factory()):
+                interface_create(settings, {"name": "wg0", "address": "10.8.0.1/24", "boot_persistent": False})
+                peer_create(settings, {"interface_id": "wg0", "public_key": KEY_B, "allowed_ips": ["10.8.0.2/32"]})
+                peer_entry = rollback_list(settings)["backups"][0]
+                interface_delete(settings, {"interface_id": "wg0"})
+                with self.assertRaises(AgentError) as cm:
+                    rollback_apply(settings, {"backup_id": peer_entry["id"]})
+            self.assertEqual(cm.exception.code, "conflict")
+            self.assertFalse(conf.exists())
+
+    def test_rollback_corrupt_meta_is_internal_error(self):
+        from backend.app.agent.operations.wirerouter_crud import _retained_dir, rollback_apply
+
+        with tempfile.TemporaryDirectory() as d:
+            settings = self._settings_with_backups(d)
+            directory = _retained_dir(settings)
+            directory.mkdir(parents=True)
+            (directory / "badmeta.bak").write_text("[Interface]\n")
+            (directory / "badmeta.json").write_text('["not", "a", "dict"]')
+            with self.assertRaises(AgentError) as cm:
+                rollback_apply(settings, {"backup_id": "badmeta"})
+            self.assertEqual(cm.exception.code, "internal_error")
+
+    def test_retain_prunes_to_twenty_per_interface(self):
+        from backend.app.agent.operations.wirerouter_crud import _retain_backup, _retained_dir
+
+        with tempfile.TemporaryDirectory() as d:
+            settings = self._settings_with_backups(d)
+            directory = _retained_dir(settings)
+            directory.mkdir(parents=True)
+            for i in range(21):
+                stamp = f"20260101T0000{i:02d}000000Z-wg0-x{i:08d}"
+                (directory / f"{stamp}.bak").write_text("[Interface]\n")
+                (directory / f"{stamp}.json").write_text(json.dumps({"id": stamp, "interface": "wg0", "created_at": f"2026-01-01T00:00:{i:02d}+00:00"}))
+            dummy = Path(d) / "dummy.bak"
+            dummy.write_text("[Interface]\n")
+            _retain_backup(settings, dummy, action="interface.update", interface="wg0")
+            self.assertEqual(len(list(directory.glob("*-wg0-*.bak"))), 20)
+
     def test_delete_rollback_recreates_interface(self):
         from backend.app.agent.operations.wirerouter_crud import rollback_apply, rollback_list
 

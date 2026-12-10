@@ -8,6 +8,9 @@ dasher-manager (0.2.0) unstable; urgency=medium
   * Trusted-proxy handling for forwarded headers; packaged nginx/Caddy examples.
   * `dasher-admin backup`/`restore` for database and WireGuard configuration.
   * Watchdog timer for tunnel/service health reporting.
+  * QR onboarding for client profiles, durable WireGuard rollback from
+    retained backups, minimal host-firewall management, host-firewall boot
+    loading, and BIND9 initial-zone creation fix.
   * Fixes: DHCP suggested-pool handling, agent socket directory after reboot,
     `react-router-dom` security upgrade to 7.18.7.
   * Package Depends: procps, iproute2, nftables, wireguard-tools.

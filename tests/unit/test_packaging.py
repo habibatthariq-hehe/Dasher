@@ -76,6 +76,12 @@ class PackagingTest(unittest.TestCase):
         agent = (ROOT / "packaging" / "systemd" / "dasher-agent.service").read_text()
         self.assertIn("RuntimeDirectory=dasher-manager", agent)
 
+    def test_host_firewall_boot_unit_present(self):
+        unit = (ROOT / "packaging" / "systemd" / "dasher-host-firewall.service").read_text()
+        self.assertIn("nft -f /etc/dasher-manager/host-firewall.nft", unit)
+        postinst = (ROOT / "packaging" / "debian" / "dasher-manager.postinst").read_text()
+        self.assertIn("dasher-host-firewall.service", postinst)
+
     def test_watchdog_service_module_path(self):
         svc = (ROOT / "packaging" / "systemd" / "dasher-watchdog.service").read_text()
         self.assertIn("-m backend.app.agent.operations.watchdog", svc)

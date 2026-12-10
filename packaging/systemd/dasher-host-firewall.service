@@ -1,0 +1,13 @@
+[Unit]
+Description=Load Dasher host firewall rules
+Documentation=https://github.com/dasher-manager/dasher-manager
+After=network.target
+ConditionPathExists=/etc/dasher-manager/host-firewall.nft
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/nft -f /etc/dasher-manager/host-firewall.nft
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

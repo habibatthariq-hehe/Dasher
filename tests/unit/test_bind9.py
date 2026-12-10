@@ -148,6 +148,21 @@ class Bind9AgentTest(unittest.TestCase):
         self.assertEqual(result["reverse_zone"], "0.20.10.in-addr.arpa")
 
 
+class TxtInjectionTest(unittest.TestCase):
+    def test_txt_newline_injection_rejected(self):
+        with self.assertRaises(ValueError):
+            bind9_zone.validate_record("@", "TXT", "hello\nevil 3600 IN A 192.0.2.99")
+
+    def test_render_zone_drops_include_directives(self):
+        content = bind9_zone.render_zone(
+            "test.local",
+            [{"name": "www", "type": "A", "value": "192.0.2.1"}],
+            serial=1,
+            previous_content="$ORIGIN test.local.\n$INCLUDE /tmp/evil.zone\n@ IN SOA ns1 hostmaster ( 1 3600 600 86400 300 )\n",
+        )
+        self.assertNotIn("$INCLUDE", content)
+
+
 class InitialZoneTest(unittest.TestCase):
     def _settings(self, base):
         named = Path(base) / "named.conf"

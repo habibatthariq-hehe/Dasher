@@ -301,6 +301,51 @@ class BackupCliTest(unittest.TestCase):
             conn.close()
         self.assertEqual(rows, [("keep-me",)])
 
+    def test_backup_includes_firewall_and_retained_and_restore_normalizes_modes(self):
+        import tarfile
+
+        fw_dir = Path(self.temporary.name) / "dasher-manager"
+        fw_dir.mkdir(exist_ok=True)
+        fw_file = fw_dir / "host-firewall.nft"
+        fw_file.write_text("table inet dasher_host {}\n")
+        retained = Path(self.temporary.name) / "agent-backups" / "wireguard"
+        retained.mkdir(parents=True)
+        (retained / "20260101-wg0-deadbeef.bak").write_text("[Interface]\nPrivateKey = X\n")
+        (retained / "20260101-wg0-deadbeef.json").write_text('{"id": "20260101-wg0-deadbeef"}')
+        self.env["DASHER_HOST_FIREWALL_NFT"] = str(fw_file)
+        self.env["DASHER_AGENT_BACKUPS"] = str(Path(self.temporary.name) / "agent-backups")
+
+        result = self.run_cli("backup", str(self.archive))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with tarfile.open(self.archive) as tf:
+            names = tf.getnames()
+        self.assertIn("dasher-manager/host-firewall.nft", names)
+        self.assertIn("rollback-backups/20260101-wg0-deadbeef.bak", names)
+
+        # Craft mode-0666 wg config and restore it: live file must end up 0600.
+        crafted = self.root / "crafted.tar.gz"
+        payload = self.root / "wg0.conf"
+        payload.write_text("[Interface]\nPrivateKey = SECRET\n")
+        info = tarfile.TarInfo("wireguard/wg0.conf")
+        info.size = payload.stat().st_size
+        info.mode = 0o666
+        db_bytes = self.db_path.read_bytes()
+        db_info = tarfile.TarInfo("Dasher.db")
+        db_info.size = len(db_bytes)
+        db_info.mode = 0o644
+        manifest = self.root / "manifest.json"
+        manifest.write_text('{"entries": []}')
+        man_info = tarfile.TarInfo("manifest.json")
+        man_info.size = manifest.stat().st_size
+        man_info.mode = 0o644
+        with tarfile.open(crafted, "w:gz") as tf:
+            tf.addfile(db_info, __import__("io").BytesIO(db_bytes))
+            tf.addfile(info, payload.open("rb"))
+            tf.addfile(man_info, manifest.open("rb"))
+        restored = self.run_cli("restore", str(crafted), "--yes", "--no-restart")
+        self.assertEqual(restored.returncode, 0, restored.stderr)
+        self.assertEqual((self.wg_dir / "wg0.conf").stat().st_mode & 0o777, 0o600)
+
     def test_restore_prompt_abort(self):
         self.assertEqual(self.run_cli("backup", str(self.archive)).returncode, 0)
         (self.wg_dir / "wg0.conf").write_text("changed")

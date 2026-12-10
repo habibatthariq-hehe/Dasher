@@ -346,6 +346,17 @@ def _cmd_backup(backend, db, args) -> int:
                 dest = staging / "etc" / "sysctl.d" / "99-dasher-wirerouter.conf"
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(sysctl_path, dest)
+            fw_path = Path(os.getenv("DASHER_HOST_FIREWALL_NFT") or "/etc/dasher-manager/host-firewall.nft")
+            if fw_path.is_file():
+                dest = staging / "dasher-manager" / "host-firewall.nft"
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(fw_path, dest)
+                fw_json = fw_path.with_suffix(".json")
+                if fw_json.is_file():
+                    shutil.copy2(fw_json, dest.with_suffix(".json"))
+            retained_src = Path(os.getenv("DASHER_AGENT_BACKUPS") or "/var/lib/dasher-manager/backups") / "wireguard"
+            if retained_src.is_dir():
+                shutil.copytree(retained_src, staging / "rollback-backups", dirs_exist_ok=True)
             entries = sorted(
                 str(path.relative_to(staging)) for path in staging.rglob("*") if path.is_file()
             )
@@ -403,6 +414,12 @@ def _cmd_restore(backend, db, args) -> int:
     if "Dasher.db" not in names:
         print("error: archive has no Dasher.db to restore", file=sys.stderr)
         return 2
+    if "manifest.json" not in names:
+        print("error: archive has no manifest.json; refusing to restore an unknown archive", file=sys.stderr)
+        return 2
+    if len(members) > 10000 or sum(m.size for m in members) > 512 * 1024 * 1024:
+        print("error: archive exceeds size limits (10000 files / 512 MiB expanded)", file=sys.stderr)
+        return 2
     if not args.yes:
         print(f"This will stop Dasher services and overwrite current configuration from {archive_path} ({len(members)} files).")
         try:
@@ -454,10 +471,10 @@ def _cmd_restore(backend, db, args) -> int:
                 stopped = True
             db_path = _backup_db_path()
             db_path.parent.mkdir(parents=True, exist_ok=True)
-            if db_path.exists():
-                db_path.unlink()
+            db_tmp = db_path.with_name(db_path.name + ".restore-tmp")
+            db_tmp.unlink(missing_ok=True)
             source = sqlite3.connect(staging / "Dasher.db")
-            target = sqlite3.connect(db_path)
+            target = sqlite3.connect(db_tmp)
             try:
                 source.backup(target)
             finally:
@@ -469,19 +486,30 @@ def _cmd_restore(backend, db, args) -> int:
                 import pwd
 
                 dasher = pwd.getpwnam("dasher")
-                os.chown(db_path, dasher.pw_uid, dasher.pw_gid)
+                os.chown(db_tmp, dasher.pw_uid, dasher.pw_gid)
             except (KeyError, OSError) as exc:
                 print(f"warning: could not chown restored database to dasher user ({exc}); backend may not write to it", file=sys.stderr)
             try:
-                db_path.chmod(0o640)
+                db_tmp.chmod(0o640)
             except OSError:
                 pass
+            os.replace(db_tmp, db_path)
             staged_wg = staging / "wireguard"
             wg_dir = _backup_wg_dir()
             if staged_wg.is_dir():
                 if wg_dir.exists():
                     shutil.rmtree(wg_dir)
                 shutil.copytree(staged_wg, wg_dir, dirs_exist_ok=True)
+                for path in sorted(wg_dir.rglob("*"), reverse=True):
+                    try:
+                        if path.is_dir():
+                            path.chmod(0o700)
+                        elif path.name == "dasher-wg.nft":
+                            path.chmod(0o644)
+                        else:
+                            path.chmod(0o600)
+                    except OSError:
+                        pass
             else:
                 print("warning: archive has no wireguard tree; keeping current WireGuard configuration", file=sys.stderr)
             staged_dropin = staging / "systemd" / "dasher-backend.service.d" / "bind.conf"
@@ -489,6 +517,7 @@ def _cmd_restore(backend, db, args) -> int:
             if staged_dropin.is_file():
                 current_dropin.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(staged_dropin, current_dropin)
+                current_dropin.chmod(0o644)
             else:
                 current_dropin.unlink(missing_ok=True)
             staged_sysctl = staging / "etc" / "sysctl.d" / "99-dasher-wirerouter.conf"
@@ -496,8 +525,41 @@ def _cmd_restore(backend, db, args) -> int:
             if staged_sysctl.is_file():
                 sysctl_path.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(staged_sysctl, sysctl_path)
+                sysctl_path.chmod(0o644)
             else:
                 sysctl_path.unlink(missing_ok=True)
+            fw_path = Path(os.getenv("DASHER_HOST_FIREWALL_NFT") or "/etc/dasher-manager/host-firewall.nft")
+            staged_fw = staging / "dasher-manager" / "host-firewall.nft"
+            if staged_fw.is_file():
+                fw_path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(staged_fw, fw_path)
+                fw_path.chmod(0o644)
+                staged_fw_json = staged_fw.with_suffix(".json")
+                if staged_fw_json.is_file():
+                    shutil.copy2(staged_fw_json, fw_path.with_suffix(".json"))
+                    fw_path.with_suffix(".json").chmod(0o644)
+                nft_exe = shutil.which("nft")
+                if nft_exe is not None:
+                    subprocess.run([nft_exe, "delete", "table", "inet", "dasher_host"], capture_output=True, timeout=10, check=False)
+                    loaded_fw = subprocess.run([nft_exe, "-f", str(fw_path)], capture_output=True, text=True, timeout=15, check=False)
+                    if loaded_fw.returncode != 0:
+                        print("warning: restored host firewall rules failed to load; check nftables", file=sys.stderr)
+            else:
+                fw_path.unlink(missing_ok=True)
+                fw_path.with_suffix(".json").unlink(missing_ok=True)
+            staged_retained = staging / "rollback-backups"
+            retained_dir = Path(os.getenv("DASHER_AGENT_BACKUPS") or "/var/lib/dasher-manager/backups") / "wireguard"
+            if staged_retained.is_dir():
+                if retained_dir.exists():
+                    shutil.rmtree(retained_dir)
+                shutil.copytree(staged_retained, retained_dir, dirs_exist_ok=True)
+                for path in sorted(retained_dir.rglob("*"), reverse=True):
+                    try:
+                        path.chmod(0o700 if path.is_dir() else 0o600)
+                    except OSError:
+                        pass
+            else:
+                print("warning: archive has no retained rollback backups; keeping current rollback store", file=sys.stderr)
             if not args.no_restart:
                 reload_ok = _systemctl_call(["daemon-reload"])
                 restart_ok = _systemctl_call(["restart", "dasher-backend.service", "dasher-agent.service"])

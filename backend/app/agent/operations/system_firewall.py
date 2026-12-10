@@ -8,6 +8,9 @@ sidecar (the read-back source). WireRouter's `dasher_wg` table is separate.
 import ipaddress
 import json
 import os
+import sys
+import threading
+import uuid
 from pathlib import Path
 
 from ..ipc.protocol import AgentError
@@ -31,6 +34,8 @@ def _json_path(settings: object) -> Path:
 def validate_rules(raw: object) -> list[dict]:
     if not isinstance(raw, list):
         raise ValueError("rules must be a list")
+    if len(raw) > 500:
+        raise ValueError("at most 500 firewall rules are supported")
     rules: list[dict] = []
     for item in raw:
         if not isinstance(item, dict):
@@ -54,6 +59,8 @@ def validate_rules(raw: object) -> list[dict]:
                 raise ValueError("port must be an integer 1-65535 for tcp/udp rules")
         elif port is not None:
             raise ValueError("port must be null for protocol 'any'")
+        if direction in ("input", "forward") and action in ("drop", "reject") and protocol == "any" and source is None:
+            raise ValueError("refusing a catch-all drop rule: it would lock out administration or forwarded traffic")
         normalized_source = None
         if source is not None:
             if not isinstance(source, str):
@@ -99,9 +106,12 @@ def render_ruleset(rules: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
+_FIREWALL_LOCK = threading.Lock()
+
+
 def _write_text(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
+    tmp = path.with_name(path.name + f".tmp{uuid.uuid4().hex[:8]}")
     tmp.write_text(content, encoding="utf-8")
     tmp.chmod(0o644)
     tmp.replace(path)
@@ -121,6 +131,11 @@ def firewall_list(settings: object) -> dict:
 
 
 def firewall_set(settings: object, params: dict) -> dict:
+    with _FIREWALL_LOCK:
+        return _firewall_set_locked(settings, params)
+
+
+def _firewall_set_locked(settings: object, params: dict) -> dict:
     rules = validate_rules(params.get("rules"))
     nft_path = _nft_path(settings)
     json_path = _json_path(settings)
@@ -128,20 +143,14 @@ def firewall_set(settings: object, params: dict) -> dict:
     previous_json = json_path.read_text(encoding="utf-8") if json_path.is_file() else None
 
     rendered = render_ruleset(rules)
-    tmp_path = nft_path.with_name(nft_path.name + ".tmp")
+    tmp_path = nft_path.with_name(nft_path.name + ".tmp" + uuid.uuid4().hex[:8])
     _write_text(tmp_path, rendered)
     validation = wireguard._run(["nft", "-c", "-f", str(tmp_path)])
     if validation is None or validation.returncode != 0:
         tmp_path.unlink(missing_ok=True)
         raise AgentError("internal_error", "nftables host firewall validation failed")
 
-    _write_text(nft_path, rendered)
-    _write_text(json_path, json.dumps({"rules": rules}, indent=2) + "\n")
-    tmp_path.unlink(missing_ok=True)
-    wireguard._run(["nft", "delete", "table", "inet", _TABLE])
-    loaded = wireguard._run(["nft", "-f", str(nft_path)])
-    if loaded is None or loaded.returncode != 0:
-        # Restore previous persisted state and reload it when present.
+    def _restore_previous() -> None:
         if previous_nft is None:
             nft_path.unlink(missing_ok=True)
         else:
@@ -150,8 +159,27 @@ def firewall_set(settings: object, params: dict) -> dict:
             json_path.unlink(missing_ok=True)
         else:
             _write_text(json_path, previous_json)
+
+    try:
+        _write_text(nft_path, rendered)
+        _write_text(json_path, json.dumps({"rules": rules}, indent=2) + "\n")
+    except OSError as exc:
+        tmp_path.unlink(missing_ok=True)
+        try:
+            _restore_previous()
+        except OSError:
+            pass
+        raise AgentError("internal_error", f"host firewall write failed: {exc}") from exc
+    tmp_path.unlink(missing_ok=True)
+    wireguard._run(["nft", "delete", "table", "inet", _TABLE])
+    loaded = wireguard._run(["nft", "-f", str(nft_path)])
+    if loaded is None or loaded.returncode != 0:
+        # Restore previous persisted state and reload it when present.
+        _restore_previous()
         wireguard._run(["nft", "delete", "table", "inet", _TABLE])
         if previous_nft is not None:
-            wireguard._run(["nft", "-f", str(nft_path)])
+            reloaded = wireguard._run(["nft", "-f", str(nft_path)])
+            if reloaded is None or reloaded.returncode != 0:
+                print("host firewall rollback: previous ruleset reload failed", file=sys.stderr, flush=True)
         raise AgentError("internal_error", "nftables host firewall load failed")
     return {"rules": rules, "applied": True}

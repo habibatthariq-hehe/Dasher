@@ -24,6 +24,8 @@ def validate_record(name: str, record_type: str, value: str, zone: str = "") -> 
     value = value.strip()
     if not value:
         raise ValueError("record value is empty")
+    if any(c in value for c in ("\n", "\r")) or any(c in name for c in ("\n", "\r")):
+        raise ValueError("record name/value must be a single line")
 
     if record_type == "A":
         ipaddress.IPv4Address(value.rstrip("."))
@@ -90,8 +92,9 @@ def _next_serial(content: str) -> int:
 
 
 def render_zone(zone: str, records: list[dict], serial: int, previous_content: str = "", ttl: int = 3600) -> str:
-    directives = [line for line in previous_content.splitlines() if line.strip().startswith("$")]
-    lines = [f"$ORIGIN {zone}.", f"$TTL {ttl}"] + [line for line in directives if not line.strip().startswith(("$ORIGIN", "$TTL"))]
+    # Only $ORIGIN/$TTL are regenerated below; any other directive lines from
+    # previous content (for example $INCLUDE) are dropped, never preserved.
+    lines = [f"$ORIGIN {zone}.", f"$TTL {ttl}"]
     preserved_comments = [line for line in previous_content.splitlines() if line.strip().startswith(";")]
     lines.extend(preserved_comments)
     lines.append(f"@ IN SOA ns1.{zone}. hostmaster.{zone}. (")

@@ -20,7 +20,7 @@ class SystemFirewallTest(unittest.TestCase):
     def test_render_and_validate(self):
         rules = system_firewall.validate_rules([
             {"direction": "input", "action": "accept", "protocol": "tcp", "port": 2222, "source": "192.168.1.0/24"},
-            {"direction": "input", "action": "drop", "protocol": "any", "port": None, "source": None},
+            {"direction": "input", "action": "drop", "protocol": "any", "port": None, "source": "203.0.113.0/24"},
         ])
         text = system_firewall.render_ruleset(rules)
         self.assertIn("table inet dasher_host", text)
