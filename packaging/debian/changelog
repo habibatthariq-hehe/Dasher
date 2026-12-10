@@ -1,3 +1,19 @@
+dasher-manager (0.2.0) unstable; urgency=medium
+
+  * WireRouter single-VPS routing profile: boot persistence, start/stop,
+    forwarding/NAT datapath, managed routes, full/split client profiles,
+    Private DNS with BIND9 forwarders.
+  * Backend listen-address control (webapp + agent apply-now, reboot
+    persistence via systemd drop-in) and `dasher-admin bind-address` recovery.
+  * Trusted-proxy handling for forwarded headers; packaged nginx/Caddy examples.
+  * `dasher-admin backup`/`restore` for database and WireGuard configuration.
+  * Watchdog timer for tunnel/service health reporting.
+  * Fixes: DHCP suggested-pool handling, agent socket directory after reboot,
+    `react-router-dom` security upgrade to 7.18.7.
+  * Package Depends: procps, iproute2, nftables, wireguard-tools.
+
+ -- Dasher Manager Contributors <maintainers@dasher-manager.invalid>  Thu, 10 Dec 2026 00:00:00 +0000
+
 dasher-manager (0.1.0) unstable; urgency=medium
 
   * Initial Debian package.

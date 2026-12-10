@@ -1,6 +1,6 @@
 [project]
 name = "dasher-manager"
-version = "0.1.0"
+version = "0.2.0"
 description = "Web-based Linux server administration platform"
 requires-python = ">=3.11"
 
