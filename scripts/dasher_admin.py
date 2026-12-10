@@ -23,10 +23,15 @@ to /var/lib/dasher-manager/Dasher.db, matching the packaged services.
 import argparse
 import getpass
 import ipaddress
+import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
+import tarfile
+import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROLES = ("Administrator", "Operator", "Viewer")
@@ -283,6 +288,169 @@ def _cmd_bind_address(backend, db, args) -> int:
     return 2
 
 
+def _backup_db_path() -> Path:
+    return Path(os.getenv("DASHER_DB_PATH") or "Dasher.db")
+
+
+def _backup_wg_dir() -> Path:
+    return Path(os.getenv("DASHER_WIREGUARD_DIR") or "/etc/wireguard")
+
+
+def _backup_systemd_dir() -> Path:
+    return Path(os.getenv("DASHER_SYSTEMD_DIR") or "/etc/systemd/system")
+
+
+def _backup_sysctl_path() -> Path:
+    return Path(os.getenv("DASHER_SYSCTL_CONF") or "/etc/sysctl.d/99-dasher-wirerouter.conf")
+
+
+def _systemctl_call(args: list[str]) -> bool:
+    systemctl = shutil.which("systemctl")
+    if systemctl is None:
+        print("warning: systemctl not found", file=sys.stderr)
+        return False
+    result = subprocess.run([systemctl, *args], capture_output=True, text=True, timeout=30, check=False)
+    if result.returncode != 0:
+        print(f"warning: systemctl {' '.join(args)} failed (rc={result.returncode})", file=sys.stderr)
+        return False
+    return True
+
+
+def _cmd_backup(backend, db, args) -> int:
+    destination = Path(args.file).expanduser()
+    db_path = _backup_db_path()
+    if not db_path.is_file():
+        print(f"error: database not found at {db_path}", file=sys.stderr)
+        return 2
+    try:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory() as temporary:
+            staging = Path(temporary) / "payload"
+            staging.mkdir()
+            source = sqlite3.connect(db_path)
+            target = sqlite3.connect(staging / "Dasher.db")
+            try:
+                source.backup(target)
+            finally:
+                target.close()
+                source.close()
+            wg_dir = _backup_wg_dir()
+            if wg_dir.is_dir():
+                shutil.copytree(wg_dir, staging / "wireguard", dirs_exist_ok=True)
+            dropin = _backup_systemd_dir() / "dasher-backend.service.d" / "bind.conf"
+            if dropin.is_file():
+                dest = staging / "systemd" / "dasher-backend.service.d" / "bind.conf"
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(dropin, dest)
+            sysctl_path = _backup_sysctl_path()
+            if sysctl_path.is_file():
+                dest = staging / "etc" / "sysctl.d" / "99-dasher-wirerouter.conf"
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(sysctl_path, dest)
+            entries = sorted(
+                str(path.relative_to(staging)) for path in staging.rglob("*") if path.is_file()
+            )
+            manifest = {
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "created_by": "dasher-admin backup",
+                "entries": entries,
+            }
+            (staging / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+            with tarfile.open(destination, "w:gz") as archive:
+                for path in sorted(staging.rglob("*")):
+                    if path.is_file():
+                        archive.add(path, arcname=str(path.relative_to(staging)))
+    except (OSError, sqlite3.Error, tarfile.TarError) as exc:
+        print(f"error: backup failed: {exc}", file=sys.stderr)
+        return 2
+    print(f"Backup written to {destination} ({destination.stat().st_size} bytes, {len(entries)} files).")
+    print("warning: the archive contains WireGuard private keys and the database; protect it like a secret.")
+    return 0
+
+
+def _cmd_restore(backend, db, args) -> int:
+    archive_path = Path(args.file).expanduser()
+    if not archive_path.is_file():
+        print(f"error: archive not found at {archive_path}", file=sys.stderr)
+        return 2
+    try:
+        with tarfile.open(archive_path) as archive:
+            members = archive.getmembers()
+    except tarfile.TarError as exc:
+        print(f"error: invalid archive: {exc}", file=sys.stderr)
+        return 2
+    for member in members:
+        name = member.name
+        parts = Path(name).parts
+        if Path(name).is_absolute() or ".." in parts or member.issym() or member.islnk():
+            print(f"error: unsafe archive member: {name!r}", file=sys.stderr)
+            return 2
+    names = {str(Path(m.name)) for m in members}
+    if "Dasher.db" not in names:
+        print("error: archive has no Dasher.db to restore", file=sys.stderr)
+        return 2
+    if not args.yes:
+        print(f"This will stop Dasher services and overwrite current configuration from {archive_path} ({len(members)} files).")
+        try:
+            answer = input("Restore this backup? [y/N] ")
+        except EOFError:
+            answer = ""
+        if answer.strip().lower() not in ("y", "yes"):
+            print("Restore aborted.")
+            return 2
+    try:
+        with tempfile.TemporaryDirectory() as temporary:
+            staging = Path(temporary)
+            with tarfile.open(archive_path) as archive:
+                try:
+                    archive.extractall(staging, filter="data")
+                except TypeError:
+                    archive.extractall(staging)
+            if not args.no_restart:
+                _systemctl_call(["stop", "dasher-backend.service", "dasher-agent.service"])
+            db_path = _backup_db_path()
+            db_path.parent.mkdir(parents=True, exist_ok=True)
+            if db_path.exists():
+                db_path.unlink()
+            source = sqlite3.connect(staging / "Dasher.db")
+            target = sqlite3.connect(db_path)
+            try:
+                source.backup(target)
+            finally:
+                target.close()
+                source.close()
+            staged_wg = staging / "wireguard"
+            wg_dir = _backup_wg_dir()
+            if staged_wg.is_dir():
+                if wg_dir.exists():
+                    shutil.rmtree(wg_dir)
+                shutil.copytree(staged_wg, wg_dir, dirs_exist_ok=True)
+            staged_dropin = staging / "systemd" / "dasher-backend.service.d" / "bind.conf"
+            current_dropin = _backup_systemd_dir() / "dasher-backend.service.d" / "bind.conf"
+            if staged_dropin.is_file():
+                current_dropin.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(staged_dropin, current_dropin)
+            else:
+                current_dropin.unlink(missing_ok=True)
+            staged_sysctl = staging / "etc" / "sysctl.d" / "99-dasher-wirerouter.conf"
+            sysctl_path = _backup_sysctl_path()
+            if staged_sysctl.is_file():
+                sysctl_path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(staged_sysctl, sysctl_path)
+            else:
+                sysctl_path.unlink(missing_ok=True)
+            if not args.no_restart:
+                _systemctl_call(["daemon-reload"])
+                if not _systemctl_call(["restart", "dasher-backend.service", "dasher-agent.service"]):
+                    print("warning: files restored but service restart failed; restart manually", file=sys.stderr)
+                    return 2
+    except (OSError, sqlite3.Error, tarfile.TarError) as exc:
+        print(f"error: restore failed: {exc}", file=sys.stderr)
+        return 2
+    print("Restore complete.")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="dasher-admin", description="Dasher Manager terminal user administration")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -314,12 +482,22 @@ def build_parser() -> argparse.ArgumentParser:
     bind_reset = bind_sub.add_parser("reset", help="remove the drop-in and return to the package default 0.0.0.0")
     bind_reset.add_argument("--no-restart", action="store_true")
     bind.set_defaults(func=_cmd_bind_address)
+
+    backup = sub.add_parser("backup", help="write a backup archive of the database and WireGuard configuration")
+    backup.add_argument("file")
+    backup.set_defaults(func=_cmd_backup)
+
+    restore = sub.add_parser("restore", help="restore a backup archive (stops services unless --no-restart)")
+    restore.add_argument("file")
+    restore.add_argument("--yes", action="store_true", help="skip the confirmation prompt")
+    restore.add_argument("--no-restart", action="store_true", help="do not stop/start services (testing)")
+    restore.set_defaults(func=_cmd_restore)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    if args.command == "bind-address":
+    if args.command in ("bind-address", "backup", "restore"):
         try:
             return args.func(None, None, args)
         except ValueError as exc:

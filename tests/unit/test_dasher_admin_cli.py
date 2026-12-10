@@ -190,5 +190,100 @@ class BindAddressCliTest(unittest.TestCase):
         self.assertEqual(rows, [("system.bind.cli_set", "127.0.0.1", "success")])
 
 
+class BackupCliTest(unittest.TestCase):
+    def setUp(self):
+        import sqlite3
+
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.db_path = self.root / "Dasher.db"
+        self.wg_dir = self.root / "wireguard"
+        self.wg_dir.mkdir()
+        self.systemd_dir = self.root / "systemd"
+        self.sysctl_conf = self.root / "sysctl.conf"
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("CREATE TABLE marker (value TEXT)")
+        conn.execute("INSERT INTO marker VALUES ('keep-me')")
+        conn.commit()
+        conn.close()
+        (self.wg_dir / "wg0.conf").write_text("[Interface]\nPrivateKey = SECRETKEY\nListenPort = 51820\n")
+        (self.wg_dir / "wg0.dasher.json").write_text('{"routing_enabled": true}\n')
+        self.dropin = self.systemd_dir / "dasher-backend.service.d" / "bind.conf"
+        self.dropin.parent.mkdir(parents=True)
+        self.dropin.write_text("[Service]\nEnvironment=DASHER_BIND_HOST=127.0.0.1\n")
+        self.sysctl_conf.write_text("net.ipv4.ip_forward = 1\n")
+        self.env = {
+            **os.environ,
+            "DASHER_DB_PATH": str(self.db_path),
+            "DASHER_WIREGUARD_DIR": str(self.wg_dir),
+            "DASHER_SYSTEMD_DIR": str(self.systemd_dir),
+            "DASHER_SYSCTL_CONF": str(self.sysctl_conf),
+        }
+        self.archive = self.root / "backup.tar.gz"
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def run_cli(self, *args, input_text=None):
+        return subprocess.run(
+            [sys.executable, str(CLI), *args],
+            cwd=ROOT, env=self.env, input=input_text,
+            capture_output=True, text=True, timeout=60,
+        )
+
+    def test_backup_then_restore_roundtrip(self):
+        import tarfile
+
+        result = self.run_cli("backup", str(self.archive))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with tarfile.open(self.archive) as tf:
+            names = tf.getnames()
+        self.assertIn("manifest.json", names)
+        self.assertIn("Dasher.db", names)
+        self.assertIn("wireguard/wg0.conf", names)
+        self.assertIn("systemd/dasher-backend.service.d/bind.conf", names)
+
+        (self.wg_dir / "wg0.conf").unlink()
+        self.dropin.write_text("changed")
+        self.sysctl_conf.unlink()
+
+        restored = self.run_cli("restore", str(self.archive), "--yes", "--no-restart")
+        self.assertEqual(restored.returncode, 0, restored.stderr)
+        self.assertIn("SECRETKEY", (self.wg_dir / "wg0.conf").read_text())
+        self.assertEqual(self.dropin.read_text(), "[Service]\nEnvironment=DASHER_BIND_HOST=127.0.0.1\n")
+        self.assertEqual(self.sysctl_conf.read_text(), "net.ipv4.ip_forward = 1\n")
+
+        import sqlite3
+
+        conn = sqlite3.connect(self.db_path)
+        try:
+            rows = conn.execute("SELECT value FROM marker").fetchall()
+        finally:
+            conn.close()
+        self.assertEqual(rows, [("keep-me",)])
+
+    def test_restore_rejects_traversal_without_touching_files(self):
+        import tarfile
+
+        evil = self.root / "evil.tar.gz"
+        payload = self.root / "payload.txt"
+        payload.write_text("evil")
+        with tarfile.open(evil, "w:gz") as tf:
+            tf.add(payload, arcname="../evil.txt")
+            tf.add(self.wg_dir / "wg0.conf", arcname="wireguard/wg0.conf")
+        before = (self.wg_dir / "wg0.conf").read_text()
+        result = self.run_cli("restore", str(evil), "--yes", "--no-restart")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.root.parent / "evil.txt").exists())
+        self.assertEqual((self.wg_dir / "wg0.conf").read_text(), before)
+
+    def test_restore_prompt_abort(self):
+        self.assertEqual(self.run_cli("backup", str(self.archive)).returncode, 0)
+        (self.wg_dir / "wg0.conf").write_text("changed")
+        result = self.run_cli("restore", str(self.archive), "--no-restart", input_text="n\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((self.wg_dir / "wg0.conf").read_text(), "changed")
+
+
 if __name__ == "__main__":
     unittest.main()
