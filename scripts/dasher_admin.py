@@ -418,7 +418,20 @@ def _cmd_restore(backend, db, args) -> int:
         with tempfile.TemporaryDirectory() as temporary:
             staging = Path(temporary)
             with tarfile.open(archive_path) as archive:
-                archive.extractall(staging, filter="data")
+                for member in archive.getmembers():
+                    target = (staging / member.name).resolve()
+                    if staging.resolve() not in target.parents and target != staging.resolve():
+                        raise tarfile.TarError(f"unsafe archive member: {member.name!r}")
+                    if member.isdir():
+                        target.mkdir(parents=True, exist_ok=True)
+                    elif member.isfile():
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        source_file = archive.extractfile(member)
+                        if source_file is None:
+                            raise tarfile.TarError(f"unreadable archive member: {member.name!r}")
+                        with source_file, target.open("wb") as out:
+                            shutil.copyfileobj(source_file, out)
+                        target.chmod(member.mode & 0o777)
             staged_db = staging / "Dasher.db"
             try:
                 conn = sqlite3.connect(f"file:{staged_db}?mode=ro", uri=True)
