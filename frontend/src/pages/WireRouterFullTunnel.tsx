@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import QRCode from 'qrcode';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Card } from '../components/Ui';
 import { api } from '../services/api';
@@ -37,6 +38,19 @@ export default function WireRouterFullTunnelPage() {
   const [behindNat, setBehindNat] = useState(true);
   const [mtu, setMtu] = useState('');
   const [clientConfig, setClientConfig] = useState<string | null>(null);
+  const [qrCodeUrl, setQrCodeUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!clientConfig) {
+      setQrCodeUrl(null);
+      return;
+    }
+    let cancelled = false;
+    QRCode.toDataURL(clientConfig, { margin: 1, width: 220 })
+      .then((url) => { if (!cancelled) setQrCodeUrl(url); })
+      .catch(() => { if (!cancelled) setQrCodeUrl(null); });
+    return () => { cancelled = true; };
+  }, [clientConfig]);
 
   useEffect(() => {
     const s = settingsQuery.data;
@@ -237,6 +251,9 @@ export default function WireRouterFullTunnelPage() {
             <div className="mt-4 space-y-3">
               <p className="text-sm font-medium text-slate-200">Client config (shown once)</p>
               <pre className="overflow-x-auto rounded-md border border-slate-800 bg-slate-950 p-3 text-xs text-slate-200">{clientConfig}</pre>
+              {qrCodeUrl && (
+                <img src={qrCodeUrl} alt="Client config QR code" width={220} height={220} className="rounded-md bg-white p-2" />
+              )}
               <div className="flex gap-2">
                 <button type="button" className="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-500" onClick={downloadConfig}>
                   Download client config

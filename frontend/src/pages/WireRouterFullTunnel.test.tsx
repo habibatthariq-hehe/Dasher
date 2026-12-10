@@ -16,6 +16,10 @@ vi.mock('../services/api', () => ({
 
 vi.mock('../hooks/useAuth', () => ({ useAuth: () => ({ user: { role: 'Administrator', username: 'u' }, loading: false }) }));
 
+vi.mock('qrcode', () => ({
+  default: { toDataURL: vi.fn().mockResolvedValue('data:image/png;base64,fakeqr') },
+}));
+
 const iface = {
   interface_id: 'wg0', name: 'wg0', core_id: 'h', state: 'up', listen_port: 51820, address: '10.8.0.1/24',
   private_key_status: 'present', public_key: 'B'.repeat(43) + '=', mtu: 1420, peer_count: 0, rx_bytes: 0, tx_bytes: 0,
@@ -51,6 +55,7 @@ describe('WireRouterFullTunnel profiles', () => {
       interface_id: 'wg0', name: 'phone', mode: 'full', behind_nat: true,
     })));
     expect(await screen.findByRole('button', { name: 'Download client config' })).toBeTruthy();
+    expect(await screen.findByAltText('Client config QR code')).toBeTruthy();
     expect(screen.getByText(/10\.8\.0\.2\/32/)).toBeTruthy();
   });
 });
