@@ -140,6 +140,209 @@ def parse_json(content: str) -> dict[str, Any]:
     return parsed
 
 
+IDENTITY_KEYS = ("subnet",)
+
+
+def _tokenize(content: str) -> list[tuple[str, str]]:
+    tokens: list[tuple[str, str]] = []
+    index = 0
+    while index < len(content):
+        char = content[index]
+        if char.isspace():
+            index += 1
+        elif char == ",":
+            tokens.append(("comma", char))
+            index += 1
+        elif char in "{}[]:":
+            tokens.append((char, char))
+            index += 1
+        elif char == "/" and index + 1 < len(content) and content[index + 1] in "/*":
+            if content[index + 1] == "/":
+                end = next((pos for pos in (content.find("\n", index), content.find("\r", index)) if pos != -1), len(content))
+            else:
+                closing = content.find("*/", index + 2)
+                end = len(content) if closing == -1 else closing + 2
+            tokens.append(("comment", content[index:end].strip()))
+            index = end
+        elif char == '"':
+            start = index
+            index += 1
+            while index < len(content):
+                if content[index] == "\\":
+                    index += 2
+                    continue
+                if content[index] == '"':
+                    index += 1
+                    break
+                index += 1
+            tokens.append(("string", content[start:index]))
+        else:
+            start = index
+            while index < len(content) and content[index] not in ' \t\r\n,{}[]:"/':
+                index += 1
+            if start == index:
+                index += 1
+            else:
+                tokens.append(("literal", content[start:index]))
+    return tokens
+
+
+class _CommentScanner:
+    # Walks the document keeping a path of object keys; comments are attached to
+    # the path that is open where they appear, so they survive re-serialization.
+    def __init__(self) -> None:
+        self.tokens = []  # type: list[tuple[str, str]]
+        self.position = 0
+        self.comments: list[tuple[tuple[str, ...], str]] = []
+
+    def peek(self) -> str:
+        return self.tokens[self.position][0] if self.position < len(self.tokens) else "eof"
+
+    def take(self) -> tuple[str, str]:
+        token = self.tokens[self.position]
+        self.position += 1
+        return token
+
+    def scan(self, tokens: list[tuple[str, str]]) -> list[tuple[tuple[str, ...], str]]:
+        self.tokens = tokens
+        self.position = 0
+        self.comments = []
+        self.value(())
+        return self.comments
+
+    def drain_comments(self, path: tuple[str, ...]) -> None:
+        while self.peek() == "comment":
+            _, text = self.take()
+            self.comments.append((path, text))
+
+    def value(self, path: tuple[str, ...]) -> None:
+        self.drain_comments(path)
+        kind = self.peek()
+        if kind == "{":
+            self.obj(path)
+        elif kind == "[":
+            self.array(path)
+        elif kind in ("string", "literal"):
+            self.take()
+            # A trailing comment belongs to the key that just ended.
+            self.drain_comments(path)
+
+    def obj(self, path: tuple[str, ...]) -> None:
+        self.take()
+        while True:
+            self.drain_comments(path)
+            if self.peek() in ("}", "eof"):
+                if self.peek() == "}":
+                    self.take()
+                return
+            _, key_token = self.take()
+            key = json.loads(key_token) if key_token.startswith('"') else key_token
+            self.drain_comments(path)
+            if self.peek() == ":":
+                self.take()
+            child = path + (key,)
+            self.value(child)
+            if self.peek() == "comma":
+                self.take()
+
+    def array(self, path: tuple[str, ...]) -> None:
+        self.take()
+        while True:
+            self.drain_comments(path)
+            if self.peek() in ("]", "eof"):
+                if self.peek() == "]":
+                    self.take()
+                return
+            start = self.position
+            identity = self._identity()
+            child = path + (f"#{identity}",) if identity is not None else path
+            self.position = start
+            self.value(child)
+            if self.peek() == "comma":
+                self.take()
+
+    def _identity(self) -> str | None:
+        depth = 0
+        position = self.position
+        pending_key: str | None = None
+        while position < len(self.tokens):
+            kind, text = self.tokens[position]
+            if kind in ("{", "["):
+                depth += 1
+            elif kind in ("}", "]"):
+                depth -= 1
+                if depth == 0 and position > self.position:
+                    return None
+            elif depth == 1:
+                if kind == "string" and pending_key is None:
+                    pending_key = json.loads(text)
+                elif kind in ("string", "literal") and pending_key is not None:
+                    if pending_key in IDENTITY_KEYS:
+                        value = json.loads(text) if text.startswith('"') else text
+                        return f"{pending_key}={value}"
+                    pending_key = None
+                elif kind == "comma":
+                    pending_key = None
+            position += 1
+        return None
+
+
+def _emit_with_comments(config: dict[str, Any], comments: list[tuple[tuple[str, ...], str]]) -> str:
+    by_path: dict[tuple[str, ...], list[str]] = {}
+    for path, text in comments:
+        by_path.setdefault(path, []).append(text)
+    emitted: set[tuple[tuple[str, ...], int]] = set()
+
+    def comment_lines(path: tuple[str, ...], pad: str) -> list[str]:
+        lines = []
+        for position, text in enumerate(by_path.get(path, [])):
+            if (path, position) not in emitted:
+                emitted.add((path, position))
+                lines.append(f"{pad}{text}")
+        return lines
+
+    def render_value(value: Any, path: tuple[str, ...], indent: int) -> list[str]:
+        pad = "  " * indent
+        if isinstance(value, dict) and value:
+            lines = [f"{pad}{{"]
+            items = list(value.items())
+            for position, (key, item) in enumerate(items):
+                child = path + (key,)
+                nested = isinstance(item, (dict, list)) and item
+                if nested:
+                    lines.extend(comment_lines(child, pad + "  "))
+                rendered = render_value(item, child, indent + 1)
+                rendered[0] = f'{pad}  {json.dumps(key)}: {rendered[0].lstrip()}'
+                if position < len(items) - 1:
+                    rendered[-1] += ","
+                lines.extend(rendered)
+                if not nested:
+                    lines.extend(comment_lines(child, pad + "  "))
+            lines.append(f"{pad}}}")
+            return lines
+        if isinstance(value, list) and value:
+            lines = [f"{pad}["]
+            for position, item in enumerate(value):
+                child = path
+                if isinstance(item, dict):
+                    for identity_key in IDENTITY_KEYS:
+                        if identity_key in item:
+                            child = path + (f"#{identity_key}={item[identity_key]}",)
+                            break
+                lines.extend(comment_lines(child, pad + "  "))
+                rendered = render_value(item, child, indent + 1)
+                if position < len(value) - 1:
+                    rendered[-1] += ","
+                lines.extend(rendered)
+            lines.append(f"{pad}]")
+            return lines
+        return [f"{pad}{json.dumps(value)}"]
+
+    lines = comment_lines((), "")
+    lines.extend(render_value(config, (), 0))
+    return "\n".join(lines) + "\n"
+
+
 def _section(config: dict[str, Any], family: int) -> tuple[dict[str, Any], str]:
     dhcp_key = "Dhcp4" if family == 4 else "Dhcp6"
     subnet_key = "subnet4" if family == 4 else "subnet6"
@@ -285,7 +488,8 @@ def mutate_config(
     else:
         raise ValueError("unknown mutation action")
 
-    return json.dumps(config, indent=2, sort_keys=False) + "\n"
+    comments = _CommentScanner().scan(_tokenize(content))
+    return _emit_with_comments(config, comments)
 
 
 def _valid_mac(value: str) -> bool:

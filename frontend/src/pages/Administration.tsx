@@ -345,6 +345,11 @@ export default function AdministrationPage() {
               </Banner>
             )}
             <p className="text-xs text-slate-500">
+              Planning to expose this beyond a trusted LAN? HTTPS setup is guided from a terminal:{' '}
+              <code className="font-mono text-slate-400">sudo dasher-admin tls guide</code> (see
+              docs/RUNNING_ON_DEBIAN.md, section 11).
+            </p>
+            <p className="text-xs text-slate-500">
               If the web UI becomes unreachable, recover from a server terminal with:{' '}
               <code className="font-mono">sudo dasher-admin bind-address reset</code>
             </p>

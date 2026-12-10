@@ -254,7 +254,20 @@ sudo dasher-admin bind-address reset      # remove drop-in, back to 0.0.0.0 defa
 
 ### Reverse proxy with HTTPS (recommended for any non-LAN exposure)
 
-Put nginx or Caddy in front of a loopback-only backend. Example configs are packaged at `packaging/proxy/nginx-dasher.conf` and `packaging/proxy/Caddyfile`. The backend environment for the proxied deployment is:
+Put nginx or Caddy in front of a loopback-only backend. Example configs are packaged at `packaging/proxy/nginx-dasher.conf` and `packaging/proxy/Caddyfile`.
+
+The fastest path is the `dasher-admin tls` helper, which writes the backend drop-in and (for self-signed) the certificate and an nginx snippet:
+
+```bash
+sudo dasher-admin tls status                       # show current drop-in, certificate and snippet
+sudo dasher-admin tls self-signed 192.168.1.10      # cert + HTTPS-only backend behind loopback
+sudo dasher-admin tls acme dasher.example.com       # prepare for certbot, then follow the printed steps
+sudo dasher-admin tls reset                        # remove the HTTPS drop-in and nginx snippet
+```
+
+`self-signed` generates `/etc/dasher-manager/tls/dasher.crt` + `dasher.key` (825 days, SAN set to the host you pass, key mode 0600), writes `/etc/systemd/system/dasher-backend.service.d/https.conf`, and writes `/etc/nginx/snippets/dasher-tls.conf` for inclusion in a `server { listen 443 ssl; ... }` block. Browsers warn until clients trust the certificate; for a publicly trusted certificate use `acme` with certbot.
+
+The equivalent backend environment, if you configure it by hand instead:
 
 ```ini
 [Service]

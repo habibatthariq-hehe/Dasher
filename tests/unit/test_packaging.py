@@ -86,6 +86,16 @@ class PackagingTest(unittest.TestCase):
         svc = (ROOT / "packaging" / "systemd" / "dasher-watchdog.service").read_text()
         self.assertIn("-m backend.app.agent.operations.watchdog", svc)
 
+    def test_backup_timer_present_and_wired_to_cli(self):
+        units = ROOT / "packaging" / "systemd"
+        svc = (units / "dasher-backup.service").read_text()
+        timer = (units / "dasher-backup.timer").read_text()
+        self.assertIn("/usr/bin/dasher-admin backup", svc)
+        self.assertIn("--keep 7", svc)
+        self.assertIn("EnvironmentFile=-/etc/dasher-manager/backup.env", svc)
+        self.assertIn("Unit=dasher-backup.service", timer)
+        self.assertIn("Persistent=true", timer)
+
     def test_proxy_examples_present(self):
         nginx = (ROOT / "packaging" / "proxy" / "nginx-dasher.conf").read_text()
         self.assertIn("proxy_pass http://127.0.0.1:8000;", nginx)
@@ -106,6 +116,8 @@ class PackagingTest(unittest.TestCase):
                 "lib/systemd/system/dasher-agent.service",
                 "lib/systemd/system/dasher-watchdog.service",
                 "lib/systemd/system/dasher-watchdog.timer",
+                "lib/systemd/system/dasher-backup.service",
+                "lib/systemd/system/dasher-backup.timer",
                 "usr/bin/dasher-admin",
                 "etc/dasher-manager/config.yaml",
                 "var/lib/dasher-manager/backups",

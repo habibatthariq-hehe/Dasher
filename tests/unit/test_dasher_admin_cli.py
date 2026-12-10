@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from dataclasses import replace as _replace
@@ -352,6 +353,146 @@ class BackupCliTest(unittest.TestCase):
         result = self.run_cli("restore", str(self.archive), "--no-restart", input_text="n\n")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual((self.wg_dir / "wg0.conf").read_text(), "changed")
+
+    def test_backup_copy_to_local_directory(self):
+        offhost = self.root / "offhost"
+        result = self.run_cli("backup", str(self.archive), "--copy-to", str(offhost))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((offhost / self.archive.name).is_file())
+        self.assertIn("Off-host copy sent", result.stdout)
+
+    def test_backup_keep_prunes_oldest(self):
+        directory = self.root / "retained"
+        directory.mkdir()
+        for index in range(3):
+            old = directory / f"old-{index}.tar.gz"
+            old.write_text("old")
+            os.utime(old, (1000 + index, 1000 + index))
+        result = self.run_cli("backup", str(directory / "newest.tar.gz"), "--keep", "2")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        remaining = sorted(path.name for path in directory.glob("*.tar.gz"))
+        self.assertEqual(remaining, ["newest.tar.gz", "old-2.tar.gz"])
+        self.assertIn("removed 2 old backup(s)", result.stdout)
+
+    def test_backup_keep_rejects_zero(self):
+        result = self.run_cli("backup", str(self.archive), "--keep", "0")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.archive.exists())
+
+    def test_backup_verify_accepts_good_archive(self):
+        self.assertEqual(self.run_cli("backup", str(self.archive)).returncode, 0)
+        verified = self.run_cli("backup-verify", str(self.archive))
+        self.assertEqual(verified.returncode, 0, verified.stderr)
+        self.assertIn("Backup verified", verified.stdout)
+        self.assertIn("integrity ok", verified.stdout)
+
+    def test_backup_verify_rejects_missing_archive_and_bad_manifest(self):
+        missing = self.run_cli("backup-verify", str(self.root / "nope.tar.gz"))
+        self.assertNotEqual(missing.returncode, 0)
+
+        broken = self.root / "broken.tar.gz"
+        payload = self.root / "payload.txt"
+        payload.write_text("x")
+        manifest = self.root / "manifest.json"
+        manifest.write_text('{"entries": ["missing-file.conf"]}')
+        with tarfile.open(broken, "w:gz") as tf:
+            tf.add(payload, arcname="Dasher.db")
+            tf.add(manifest, arcname="manifest.json")
+        result = self.run_cli("backup-verify", str(broken))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("manifest entries missing", result.stderr)
+
+    def test_backup_verify_rejects_corrupt_database(self):
+        corrupt = self.root / "corrupt-verify.tar.gz"
+        payload = self.root / "notadb.txt"
+        payload.write_text("this is not a database")
+        manifest = self.root / "manifest.json"
+        manifest.write_text('{"entries": ["Dasher.db"]}')
+        with tarfile.open(corrupt, "w:gz") as tf:
+            tf.add(payload, arcname="Dasher.db")
+            tf.add(manifest, arcname="manifest.json")
+        result = self.run_cli("backup-verify", str(corrupt))
+        self.assertNotEqual(result.returncode, 0)
+
+
+class TlsCliTest(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        root = Path(self.temporary.name)
+        self.env = {
+            **os.environ,
+            "DASHER_DB_PATH": str(root / "tls.db"),
+            "DASHER_SYSTEMD_DIR": str(root / "systemd"),
+            "DASHER_TLS_DIR": str(root / "tls"),
+            "DASHER_NGINX_TLS_CONF": str(root / "nginx" / "dasher-tls.conf"),
+        }
+        self.https_dropin = root / "systemd" / "dasher-backend.service.d" / "https.conf"
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def run_cli(self, *args):
+        return subprocess.run(
+            [sys.executable, str(CLI), *args],
+            cwd=ROOT, env=self.env, capture_output=True, text=True, timeout=120,
+        )
+
+    def test_guide_points_at_both_certificate_paths(self):
+        result = self.run_cli("tls", "guide")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("tls self-signed", result.stdout)
+        self.assertIn("tls acme", result.stdout)
+        self.assertIn("tls reset", result.stdout)
+        self.assertIn("RUNNING_ON_DEBIAN.md", result.stdout)
+
+    def test_self_signed_writes_cert_dropin_and_snippet(self):
+        result = self.run_cli("tls", "self-signed", "192.168.1.10", "--no-restart")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        cert = Path(self.env["DASHER_TLS_DIR"]) / "dasher.crt"
+        key = Path(self.env["DASHER_TLS_DIR"]) / "dasher.key"
+        self.assertTrue(cert.is_file())
+        self.assertEqual(key.stat().st_mode & 0o777, 0o600)
+        dropin = self.https_dropin.read_text()
+        self.assertIn("DASHER_REQUIRE_HTTPS=true", dropin)
+        self.assertIn("DASHER_COOKIE_SECURE=true", dropin)
+        self.assertIn("DASHER_TRUSTED_PROXY=127.0.0.1,::1", dropin)
+        self.assertIn("DASHER_BIND_HOST=127.0.0.1", dropin)
+        snippet = Path(self.env["DASHER_NGINX_TLS_CONF"]).read_text()
+        self.assertIn(f"ssl_certificate     {cert};", snippet)
+        self.assertIn(f"ssl_certificate_key {key};", snippet)
+        subject = subprocess.run(
+            ["openssl", "x509", "-in", str(cert), "-noout", "-ext", "subjectAltName"],
+            capture_output=True, text=True,
+        ).stdout
+        self.assertIn("IP Address:192.168.1.10", subject)
+
+    def test_self_signed_requires_host(self):
+        result = self.run_cli("tls", "self-signed", "--no-restart")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("host", result.stderr)
+
+    def test_status_reports_present_state(self):
+        before = self.run_cli("tls", "status")
+        self.assertEqual(before.returncode, 0, before.stderr)
+        self.assertIn("absent", before.stdout)
+        self.assertEqual(self.run_cli("tls", "self-signed", "dasher.lan", "--no-restart").returncode, 0)
+        after = self.run_cli("tls", "status")
+        self.assertIn("DASHER_REQUIRE_HTTPS=true", after.stdout)
+        self.assertIn("dasher.lan", after.stdout)
+
+    def test_acme_prepares_dropin_without_touching_certs(self):
+        result = self.run_cli("tls", "acme", "dasher.example.com")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("certbot", result.stdout)
+        self.assertIn("DASHER_REQUIRE_HTTPS=true", self.https_dropin.read_text())
+        self.assertFalse((Path(self.env["DASHER_TLS_DIR"]) / "dasher.crt").exists())
+
+    def test_reset_removes_configuration(self):
+        self.assertEqual(self.run_cli("tls", "self-signed", "dasher.lan", "--no-restart").returncode, 0)
+        reset = self.run_cli("tls", "reset", "--no-restart")
+        self.assertEqual(reset.returncode, 0, reset.stderr)
+        self.assertFalse(self.https_dropin.exists())
+        self.assertFalse(Path(self.env["DASHER_NGINX_TLS_CONF"]).exists())
 
 
 if __name__ == "__main__":

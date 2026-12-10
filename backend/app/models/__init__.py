@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, Column, DateTime, String
+from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, String
 
 from ..core.database import Base
 from ..core.sqltypes import Uuid
@@ -30,7 +30,7 @@ class Session(Base):
     __tablename__ = "sessions"
 
     id = Column(Uuid, primary_key=True, default=_id)
-    user_id = Column(Uuid, nullable=False, index=True)
+    user_id = Column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     token_hash = Column(String, unique=True, nullable=False)
     expires_at = Column(DateTime, nullable=False)
     created_at = Column(DateTime, default=_now)
@@ -40,7 +40,7 @@ class ApiToken(Base):
     __tablename__ = "api_tokens"
 
     id = Column(Uuid, primary_key=True, default=_id)
-    user_id = Column(Uuid, nullable=False, index=True)
+    user_id = Column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     name = Column(String, nullable=False)
     token_hash = Column(String, unique=True, nullable=False)
     scopes = Column(JSON, nullable=False)
@@ -65,8 +65,8 @@ class ConfigBackup(Base):
     __tablename__ = "configuration_backups"
 
     id = Column(Uuid, primary_key=True, default=_id)
-    service_instance_id = Column(Uuid, nullable=False)
-    operation_id = Column(Uuid, nullable=False)
+    service_instance_id = Column(Uuid, ForeignKey("service_instances.id", ondelete="CASCADE"), nullable=False)
+    operation_id = Column(Uuid, ForeignKey("operations.id", ondelete="CASCADE"), nullable=False)
     backup_location = Column(String, nullable=True)
     checksum = Column(String, nullable=False)
     created_at = Column(DateTime, default=_now)
@@ -76,7 +76,7 @@ class Operation(Base):
     __tablename__ = "operations"
 
     id = Column(Uuid, primary_key=True, default=_id)
-    user_id = Column(Uuid, nullable=False)
+    user_id = Column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     operation_type = Column(String, nullable=False)
     service_type = Column(String, nullable=False)
     status = Column(String, nullable=False)
@@ -89,7 +89,7 @@ class AuditLog(Base):
     __tablename__ = "audit_logs"
 
     id = Column(Uuid, primary_key=True, default=_id)
-    user_id = Column(Uuid, nullable=True, index=True)
+    user_id = Column(Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     action = Column(String, nullable=False)
     resource = Column(String, nullable=False)
     result = Column(String, nullable=False)

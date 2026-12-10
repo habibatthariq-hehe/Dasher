@@ -44,10 +44,38 @@ class KeaFixesTest(unittest.TestCase):
     def test_mutate_config_with_comments(self):
         content = '// header\n{ "Dhcp4": { "subnet4": [], "client-classes": ["keep"] } }\n'
         candidate = mutate_config(content, "create", subnet="10.70.0.0/24", pool="10.70.0.10-10.70.0.20")
-        parsed = json.loads(candidate)
+        parsed = kea_config.parse_json(candidate)
         self.assertEqual(parsed["Dhcp4"]["client-classes"], ["keep"])
         self.assertEqual(parsed["Dhcp4"]["subnet4"][0]["subnet"], "10.70.0.0/24")
         self.assertGreater(parsed["Dhcp4"]["subnet4"][0]["id"], 0)
+
+    def test_mutate_config_preserves_comments(self):
+        content = (
+            "// managed by ops\n"
+            "{\n"
+            '  "Dhcp4": {\n'
+            '    "subnet4": [\n'
+            "      // office subnet\n"
+            '      { "subnet": "10.0.0.0/24", "id": 1 /* fixed id */ }\n'
+            "    ],\n"
+            '    /* keep interfaces */ "interfaces-config": { "interfaces": ["eth0"] }\n'
+            "  }\n"
+            "}\n"
+        )
+        candidate = mutate_config(content, "create", subnet="10.70.0.0/24", pool="10.70.0.10-10.70.0.20")
+        self.assertIn("// managed by ops", candidate)
+        self.assertIn("// office subnet", candidate)
+        self.assertIn("/* fixed id */", candidate)
+        self.assertIn("/* keep interfaces */", candidate)
+        self.assertEqual(kea_config.parse_json(candidate)["Dhcp4"]["subnet4"][1]["subnet"], "10.70.0.0/24")
+
+    def test_mutate_config_comment_url_inside_string_untouched(self):
+        content = '{\n  // real comment\n  "Dhcp4": { "url": "http://example//x", "subnet4": [] }\n}\n'
+        candidate = mutate_config(content, "create", subnet="10.90.0.0/24")
+        parsed = kea_config.parse_json(candidate)
+        self.assertEqual(parsed["Dhcp4"]["url"], "http://example//x")
+        self.assertEqual(candidate.count("// real comment"), 1)
+        self.assertEqual(candidate.count("//x"), 1)
 
     def test_native_validate_falls_back_when_config_dir_unwritable(self):
         with tempfile.TemporaryDirectory() as base:

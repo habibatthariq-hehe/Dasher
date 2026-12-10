@@ -168,6 +168,19 @@ def _bind_dropin_path() -> Path:
     return Path(base) / "dasher-backend.service.d" / "bind.conf"
 
 
+def _tls_dir() -> Path:
+    return Path(os.getenv("DASHER_TLS_DIR") or "/etc/dasher-manager/tls")
+
+
+def _https_dropin_path() -> Path:
+    base = os.getenv("DASHER_SYSTEMD_DIR") or "/etc/systemd/system"
+    return Path(base) / "dasher-backend.service.d" / "https.conf"
+
+
+def _nginx_snippet_path() -> Path:
+    return Path(os.getenv("DASHER_NGINX_TLS_CONF") or "/etc/nginx/snippets/dasher-tls.conf")
+
+
 def _local_ip_addresses() -> set[str]:
     import json as _json
 
@@ -255,6 +268,7 @@ def _cmd_bind_address(backend, db, args) -> int:
             print(f"Listen address: {host} (from {source})")
         else:
             print("Listen address: 0.0.0.0 (package default, no drop-in sets DASHER_BIND_HOST)")
+        print("Exposing this beyond a trusted LAN? Run 'sudo dasher-admin tls guide' for HTTPS setup.")
         return 0
     if action == "set":
         host = _validate_bind_host(args.host)
@@ -287,6 +301,191 @@ def _cmd_bind_address(backend, db, args) -> int:
     return 2
 
 
+def _openssl() -> str:
+    openssl = shutil.which("openssl")
+    if openssl is None:
+        raise ValueError("openssl is required to generate a certificate; install it with: apt install openssl")
+    return openssl
+
+
+def _generate_self_signed(host: str, directory: Path) -> tuple[Path, Path]:
+    openssl = _openssl()
+    directory.mkdir(parents=True, exist_ok=True)
+    cert = directory / "dasher.crt"
+    key = directory / "dasher.key"
+    san = f"IP:{host}" if _is_ip(host) else f"DNS:{host}"
+    result = subprocess.run(
+        [
+            openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+            "-keyout", str(key), "-out", str(cert),
+            "-days", "825", "-subj", f"/CN={host}",
+            "-addext", f"subjectAltName={san}",
+        ],
+        capture_output=True, text=True, timeout=120, check=False,
+    )
+    if result.returncode != 0:
+        raise ValueError(f"openssl failed: {(result.stderr or result.stdout).strip()[-400:]}")
+    key.chmod(0o600)
+    cert.chmod(0o644)
+    return cert, key
+
+
+def _is_ip(value: str) -> bool:
+    try:
+        ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _write_https_dropin() -> Path:
+    path = _https_dropin_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(
+        "[Service]\n"
+        "Environment=DASHER_BIND_HOST=127.0.0.1\n"
+        "Environment=DASHER_REQUIRE_HTTPS=true\n"
+        "Environment=DASHER_COOKIE_SECURE=true\n"
+        "Environment=DASHER_TRUSTED_PROXY=127.0.0.1,::1\n",
+        encoding="utf-8",
+    )
+    tmp.chmod(0o644)
+    tmp.replace(path)
+    return path
+
+
+def _write_nginx_snippet(cert: Path, key: Path) -> Path:
+    path = _nginx_snippet_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "# Dasher Manager TLS settings, written by dasher-admin tls.\n"
+        "# Include inside a server { listen 443 ssl; ... } block:\n"
+        "#   include snippets/dasher-tls.conf;\n"
+        f"ssl_certificate     {cert};\n"
+        f"ssl_certificate_key {key};\n"
+        "ssl_protocols       TLSv1.2 TLSv1.3;\n"
+        "ssl_prefer_server_ciphers off;\n",
+        encoding="utf-8",
+    )
+    path.chmod(0o644)
+    return path
+
+
+def _read_dropin_env(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    if not path.is_file():
+        return values
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("Environment=") and "=" in line:
+            key, _, value = line[len("Environment="):].partition("=")
+            values[key.strip()] = value.strip().strip('"')
+    return values
+
+
+def _cmd_tls(backend, db, args) -> int:
+    action = getattr(args, "tls_action", None) or "status"
+    https_dropin = _https_dropin_path()
+    if action == "guide":
+        print("TLS / HTTPS setup guide for Dasher Manager")
+        print()
+        print("1. Decide how clients reach the server:")
+        print("   - Trusted LAN only?  Plain HTTP on :8000 may be acceptable.")
+        print("   - Anything else (WAN, VPN, untrusted LAN)?  Put HTTPS in front.")
+        print()
+        print("2. Pick the certificate path:")
+        print("   - Lab or internal network, no public DNS name:")
+        print("       sudo dasher-admin tls self-signed <ip-or-hostname>")
+        print("     Generates a certificate (browsers warn until clients trust it).")
+        print("   - Public domain name:")
+        print("       sudo dasher-admin tls acme <domain>")
+        print("     Then follow the printed certbot steps.")
+        print()
+        print("3. Both paths switch the backend to loopback + HTTPS-only")
+        print("   (DASHER_REQUIRE_HTTPS, DASHER_COOKIE_SECURE, DASHER_TRUSTED_PROXY).")
+        print("   Serve it through nginx (or Caddy) on port 443; example configs are")
+        print("   in packaging/proxy/ and the TLS snippet is /etc/nginx/snippets/dasher-tls.conf.")
+        print()
+        print("4. Verify, then check state any time:")
+        print("   curl -k https://<host>/        # serves Dasher")
+        print("   sudo dasher-admin tls status")
+        print()
+        print("5. Undo with: sudo dasher-admin tls reset")
+        print()
+        print("Full documentation: docs/RUNNING_ON_DEBIAN.md, section 11.")
+        return 0
+    if action == "status":
+        env = _read_dropin_env(https_dropin)
+        cert = _tls_dir() / "dasher.crt"
+        print(f"TLS drop-in: {https_dropin} ({'present' if https_dropin.is_file() else 'absent'})")
+        if env:
+            for key in ("DASHER_BIND_HOST", "DASHER_REQUIRE_HTTPS", "DASHER_COOKIE_SECURE", "DASHER_TRUSTED_PROXY"):
+                if key in env:
+                    print(f"  {key}={env[key]}")
+        if cert.is_file():
+            cert_host = _cert_subject(cert)
+            print(f"Certificate: {cert} (CN/SAN host: {cert_host})")
+        else:
+            print(f"Certificate: none at {cert}")
+        print(f"nginx snippet: {_nginx_snippet_path()} ({'present' if _nginx_snippet_path().is_file() else 'absent'})")
+        return 0
+    if action == "self-signed":
+        host = args.host
+        if not host:
+            raise ValueError("a host (IP or domain clients use) is required, e.g. dasher-admin tls self-signed 192.168.1.10")
+        cert, key = _generate_self_signed(host, _tls_dir())
+        dropin = _write_https_dropin()
+        snippet = _write_nginx_snippet(cert, key)
+        _audit_bind("system.tls.cli_self_signed", host)
+        print(f"Self-signed certificate for {host} written to {cert.parent} (valid 825 days).")
+        print(f"Backend HTTPS drop-in: {dropin}")
+        print(f"nginx TLS snippet: {snippet}")
+        print("Browsers will warn until the certificate is trusted; install it on client machines or use acme.")
+        if args.no_restart:
+            print("Restart skipped; run: sudo systemctl daemon-reload && sudo systemctl restart dasher-backend")
+            return 0
+        if not _restart_backend():
+            print("warning: files written but backend restart failed; restart manually", file=sys.stderr)
+            return 2
+        print("Backend restarted with HTTPS settings. Serve it through nginx on port 443.")
+        return 0
+    if action == "acme":
+        domain = args.domain
+        if not domain:
+            raise ValueError("a domain is required, e.g. dasher-admin tls acme dasher.example.com")
+        _write_https_dropin()
+        _audit_bind("system.tls.cli_acme", domain)
+        print(f"HTTPS backend drop-in written for {domain}.")
+        print("Next steps for a publicly trusted certificate:")
+        print(f"  1. sudo apt install certbot")
+        print(f"  2. sudo certbot certonly --nginx -d {domain}")
+        print(f"  3. Include the packaged nginx config (packaging/proxy/nginx-dasher.conf), set the")
+        print(f"     certificate paths to /etc/letsencrypt/live/{domain}/, then: sudo nginx -t && sudo systemctl reload nginx")
+        print("  4. Restart the backend: sudo systemctl daemon-reload && sudo systemctl restart dasher-backend")
+        return 0
+    if action == "reset":
+        https_dropin.unlink(missing_ok=True)
+        _nginx_snippet_path().unlink(missing_ok=True)
+        print("TLS drop-in and nginx snippet removed; the backend returns to the bind-address defaults.")
+        if not args.no_restart and _restart_backend():
+            print("Backend restarted.")
+        return 0
+    print(f"error: unknown tls action '{action}'", file=sys.stderr)
+    return 2
+
+
+def _cert_subject(cert: Path) -> str:
+    openssl = shutil.which("openssl")
+    if openssl is None:
+        return "unknown (openssl not installed)"
+    result = subprocess.run(
+        [openssl, "x509", "-in", str(cert), "-noout", "-subject", "-ext", "subjectAltName"],
+        capture_output=True, text=True, timeout=10, check=False,
+    )
+    text = (result.stdout or "").strip().replace("\n", " ")
+    return text or "unreadable"
+
+
 def _backup_db_path() -> Path:
     return Path(os.getenv("DASHER_DB_PATH") or "Dasher.db")
 
@@ -315,9 +514,105 @@ def _systemctl_call(args: list[str]) -> bool:
     return True
 
 
+def _offhost_copy(source: Path, target: str) -> None:
+    remote = ":" in target or target.startswith(("ssh://", "rsync://"))
+    if not remote:
+        destination = Path(target).expanduser()
+        destination.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, destination / source.name)
+        return
+    rsync = shutil.which("rsync")
+    if rsync is not None:
+        subprocess.run([rsync, "-e", "ssh -o BatchMode=yes", "-a", str(source), target], check=True, timeout=600)
+        return
+    scp = shutil.which("scp")
+    if scp is None:
+        raise OSError("off-host copy needs rsync or scp on this host")
+    subprocess.run([scp, "-q", "-o", "BatchMode=yes", str(source), target], check=True, timeout=600)
+
+
+def _prune_backups(directory: Path, keep: int) -> list[Path]:
+    archives = sorted(
+        (path for path in directory.glob("*.tar.gz") if path.is_file()),
+        key=lambda path: path.stat().st_mtime,
+        reverse=True,
+    )
+    removed = []
+    for old in archives[keep:]:
+        old.unlink()
+        removed.append(old)
+    return removed
+
+
+def _inspect_archive(archive_path: Path) -> tuple[list[tarfile.TarInfo], dict]:
+    with tarfile.open(archive_path) as archive:
+        members = archive.getmembers()
+        manifest_member = next((member for member in members if member.name == "manifest.json"), None)
+        if manifest_member is None:
+            raise tarfile.TarError("archive has no manifest.json")
+        manifest_file = archive.extractfile(manifest_member)
+        if manifest_file is None:
+            raise tarfile.TarError("archive manifest is unreadable")
+        manifest = json.loads(manifest_file.read().decode("utf-8"))
+    return members, manifest
+
+
+def _cmd_backup_verify(backend, db, args) -> int:
+    archive_path = Path(args.file).expanduser()
+    if not archive_path.is_file():
+        print(f"error: archive not found at {archive_path}", file=sys.stderr)
+        return 2
+    try:
+        members, manifest = _inspect_archive(archive_path)
+    except (tarfile.TarError, OSError, ValueError) as exc:
+        print(f"error: invalid archive: {exc}", file=sys.stderr)
+        return 2
+    names = {str(Path(member.name)) for member in members}
+    if "Dasher.db" not in names:
+        print("error: archive has no Dasher.db", file=sys.stderr)
+        return 2
+    listed = set(manifest.get("entries") or [])
+    if not listed:
+        print("error: manifest lists no entries", file=sys.stderr)
+        return 2
+    missing = sorted(listed - names - {"manifest.json"})
+    if missing:
+        print(f"error: manifest entries missing from archive: {', '.join(missing[:5])}", file=sys.stderr)
+        return 2
+    try:
+        with tempfile.TemporaryDirectory() as temporary:
+            staging = Path(temporary)
+            with tarfile.open(archive_path) as archive:
+                db_member = next(member for member in archive.getmembers() if member.name == "Dasher.db")
+                db_file = archive.extractfile(db_member)
+                if db_file is None:
+                    raise tarfile.TarError("Dasher.db is unreadable")
+                with db_file, (staging / "Dasher.db").open("wb") as out:
+                    shutil.copyfileobj(db_file, out)
+            conn = sqlite3.connect(f"file:{staging / 'Dasher.db'}?mode=ro", uri=True)
+            try:
+                integrity = conn.execute("PRAGMA integrity_check").fetchone()
+                users_table = conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name='users'"
+                ).fetchone()
+            finally:
+                conn.close()
+    except (tarfile.TarError, OSError, sqlite3.Error) as exc:
+        print(f"error: could not verify archived database: {exc}", file=sys.stderr)
+        return 2
+    if not integrity or integrity[0] != "ok" or users_table is None:
+        print("error: archived database failed integrity or schema validation", file=sys.stderr)
+        return 2
+    print(f"Backup verified: {archive_path} ({len(members)} files, database integrity ok, created {manifest.get('created_at')}).")
+    return 0
+
+
 def _cmd_backup(backend, db, args) -> int:
     destination = Path(args.file).expanduser()
     db_path = _backup_db_path()
+    if args.keep is not None and args.keep < 1:
+        print("error: --keep must be at least 1", file=sys.stderr)
+        return 2
     if not db_path.is_file():
         print(f"error: database not found at {db_path}", file=sys.stderr)
         return 2
@@ -377,10 +672,25 @@ def _cmd_backup(backend, db, args) -> int:
             except BaseException:
                 tmp_destination.unlink(missing_ok=True)
                 raise
-    except (OSError, sqlite3.Error, tarfile.TarError) as exc:
+    except (OSError, sqlite3.Error, tarfile.TarError, subprocess.SubprocessError) as exc:
         print(f"error: backup failed: {exc}", file=sys.stderr)
         return 2
     print(f"Backup written to {destination} ({destination.stat().st_size} bytes, {len(entries)} files).")
+    if args.copy_to:
+        try:
+            _offhost_copy(destination, args.copy_to)
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f"error: local backup kept, but off-host copy failed: {exc}", file=sys.stderr)
+            return 2
+        print(f"Off-host copy sent to {args.copy_to}.")
+    if args.keep is not None:
+        try:
+            removed = _prune_backups(destination.parent, args.keep)
+        except OSError as exc:
+            print(f"warning: could not prune old backups: {exc}", file=sys.stderr)
+        else:
+            if removed:
+                print(f"Retention: kept {args.keep}, removed {len(removed)} old backup(s).")
     print("warning: the archive contains WireGuard private keys and the database; protect it like a secret.")
     return 0
 
@@ -609,9 +919,28 @@ def build_parser() -> argparse.ArgumentParser:
     bind_reset.add_argument("--no-restart", action="store_true")
     bind.set_defaults(func=_cmd_bind_address)
 
+    tls = sub.add_parser("tls", help="set up HTTPS in front of the backend (guide, self-signed, ACME, status, reset)")
+    tls_sub = tls.add_subparsers(dest="tls_action")
+    tls_sub.add_parser("guide", help="step-by-step guidance for choosing and creating a certificate")
+    tls_sub.add_parser("status", help="show the current TLS drop-in, certificate and nginx snippet")
+    tls_self = tls_sub.add_parser("self-signed", help="generate a self-signed certificate and switch the backend to HTTPS-only behind loopback")
+    tls_self.add_argument("host", nargs="?", default=None, help="IP or domain clients use to reach the server")
+    tls_self.add_argument("--no-restart", action="store_true")
+    tls_acme = tls_sub.add_parser("acme", help="prepare the backend for an ACME (certbot) certificate")
+    tls_acme.add_argument("domain", nargs="?", default=None)
+    tls_reset = tls_sub.add_parser("reset", help="remove the HTTPS drop-in and nginx snippet")
+    tls_reset.add_argument("--no-restart", action="store_true")
+    tls.set_defaults(func=_cmd_tls)
+
     backup = sub.add_parser("backup", help="write a backup archive of the database and WireGuard configuration")
     backup.add_argument("file")
+    backup.add_argument("--copy-to", default=None, help="also copy the archive off-host (local directory, or rsync/scp target like user@host:/path)")
+    backup.add_argument("--keep", type=int, default=None, help="keep only the N newest backups in the destination directory")
     backup.set_defaults(func=_cmd_backup)
+
+    verify = sub.add_parser("backup-verify", help="rehearse a restore: check archive safety, manifest, and database integrity")
+    verify.add_argument("file")
+    verify.set_defaults(func=_cmd_backup_verify)
 
     restore = sub.add_parser("restore", help="restore a backup archive (stops services unless --no-restart)")
     restore.add_argument("file")
@@ -623,7 +952,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    if args.command in ("bind-address", "backup", "restore"):
+    if args.command in ("bind-address", "tls", "backup", "backup-verify", "restore"):
         try:
             return args.func(None, None, args)
         except ValueError as exc:

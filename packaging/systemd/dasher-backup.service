@@ -1,0 +1,23 @@
+[Unit]
+Description=Dasher Manager scheduled backup
+Documentation=https://github.com/dasher-manager/dasher-manager
+After=network.target dasher-backend.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/usr/lib/dasher-manager
+Environment=PYTHONUNBUFFERED=1
+Environment=DASHER_BACKUP_DIR=/var/lib/dasher-manager/backups/admin
+Environment=DASHER_BACKUP_KEEP=7
+EnvironmentFile=-/etc/dasher-manager/backup.env
+ExecStart=/usr/bin/dasher-admin backup /var/lib/dasher-manager/backups/admin/dasher-backup.tar.gz --keep 7
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/dasher-manager
+ReadOnlyPaths=/usr/lib/dasher-manager /etc/dasher-manager -/etc/wireguard -/etc/systemd/system
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

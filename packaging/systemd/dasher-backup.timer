@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Dasher Manager backup every night
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=30min
+Persistent=true
+Unit=dasher-backup.service
+
+[Install]
+WantedBy=timers.target

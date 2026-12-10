@@ -17,6 +17,8 @@ export default function DnsPage() {
   const [showFull, setShowFull] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<{ type: 'zone'; zone: string } | { type: 'record'; zone: string; record: DnsRecord } | null>(null);
   const [deleteToken, setDeleteToken] = useState('');
+  const [newZone, setNewZone] = useState('');
+  const [pendingZone, setPendingZone] = useState<{ zone: string; candidate_id: string } | null>(null);
 
   const status = useQuery({ queryKey: ['dns-status'], queryFn: api.dnsStatus });
   const zones = useQuery({ queryKey: ['dns-zones'], queryFn: api.dnsZones });
@@ -81,11 +83,38 @@ export default function DnsPage() {
     },
   });
 
+  const createZoneMutation = useMutation({
+    mutationFn: (zoneName: string) => api.dnsCreateZone(zoneName),
+    onSuccess: (result) => {
+      setPendingZone({ zone: result.zone, candidate_id: result.candidate_id });
+      setNewZone('');
+      queryClient.invalidateQueries({ queryKey: ['operations'] });
+    },
+  });
+
+  const confirmZoneMutation = useMutation({
+    mutationFn: (pending: { zone: string; candidate_id: string }) => api.dnsApply(pending.zone, pending.candidate_id),
+    onSuccess: (_data, pending) => {
+      setPendingZone(null);
+      setZone(pending.zone);
+      queryClient.invalidateQueries({ queryKey: ['dns-zones'] });
+      queryClient.invalidateQueries({ queryKey: ['dns-zone'] });
+      queryClient.invalidateQueries({ queryKey: ['operations'] });
+    },
+  });
+
   if (status.isPending || zones.isPending) return <Loading label="Loading DNS information…" />;
   if (status.error instanceof Error) return <ErrorState message={status.error.message} />;
 
   const availableZones = zones.data?.zones ?? [];
   const activeZone = zone || availableZones[0]?.name || '';
+  const trimmedZone = newZone.trim();
+  const zoneExists = availableZones.some((item) => item.name.toLowerCase() === trimmedZone.toLowerCase());
+  const zoneError = trimmedZone && !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i.test(trimmedZone)
+    ? 'Enter a forward zone name like example.com (labels: letters, digits, hyphens).'
+    : zoneExists
+      ? 'This zone already exists.'
+      : null;
 
   return (
     <div className="space-y-6">
@@ -97,7 +126,7 @@ export default function DnsPage() {
         </p>
       </header>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid gap-6 lg:grid-cols-4">
         <Card title="Zones" subtitle="Declared in named.conf or discovered on disk">
           <ul className="space-y-1 text-sm">
             {availableZones.map((item) => (
@@ -117,8 +146,57 @@ export default function DnsPage() {
                 />
               </li>
             ))}
-            {availableZones.length === 0 && <li className="text-slate-500">No zones found.</li>}
+            {availableZones.length === 0 && (
+              <li className="text-sm text-slate-500">
+                No zones found. Create one with the form on the right.
+              </li>
+            )}
           </ul>
+        </Card>
+
+        <Card title="Create zone" subtitle="Forward zone with an ns1 NS record">
+          {pendingZone ? (
+            <div className="space-y-4 text-sm">
+              <Banner tone="info">
+                A preview for <span className="font-mono">{pendingZone.zone}</span> was generated and staged. Apply it to
+                write the zone file and reload BIND9.
+              </Banner>
+              <div className="flex flex-wrap gap-3">
+                <Button
+                  variant="primary"
+                  disabled={confirmZoneMutation.isPending}
+                  onClick={() => confirmZoneMutation.mutate(pendingZone)}
+                >
+                  {confirmZoneMutation.isPending ? 'Applying…' : 'Apply zone'}
+                </Button>
+                <Button variant="ghost" onClick={() => setPendingZone(null)} disabled={confirmZoneMutation.isPending}>
+                  Discard
+                </Button>
+              </div>
+              {confirmZoneMutation.error instanceof Error && <Banner tone="error">{confirmZoneMutation.error.message}</Banner>}
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <Field label="Zone name">
+                <input
+                  className={inputClass}
+                  value={newZone}
+                  onChange={(event) => setNewZone(event.target.value)}
+                  placeholder="example.com"
+                />
+              </Field>
+              {zoneError && <p className="text-xs text-amber-300">{zoneError}</p>}
+              <Button
+                variant="primary"
+                className="w-full"
+                disabled={!trimmedZone || Boolean(zoneError) || createZoneMutation.isPending}
+                onClick={() => createZoneMutation.mutate(trimmedZone)}
+              >
+                {createZoneMutation.isPending ? 'Generating preview…' : 'Preview new zone'}
+              </Button>
+              {createZoneMutation.error instanceof Error && <Banner tone="error">{createZoneMutation.error.message}</Banner>}
+            </div>
+          )}
         </Card>
 
         <Card title="Add / update record" subtitle={activeZone || 'Select a zone first'}>

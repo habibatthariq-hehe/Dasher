@@ -121,20 +121,6 @@ export function StateBadge({ state }: { state: string }) {
   return <span className={`rounded-md px-2 py-1 text-xs font-medium ${color}`}>{state}</span>;
 }
 
-export function CustomTooltip({ active, payload }: { active?: boolean; payload?: Array<{ value: number; name: string; payload?: { percent?: number } }> }) {
-  if (!active || !payload || payload.length === 0) return null;
-  const item = payload[0];
-  return (
-    <div className="rounded-md border border-slate-800 bg-slate-900 px-3 py-2 text-sm shadow-lg">
-      <div className="text-slate-400 text-xs uppercase tracking-wide mb-1">{item.name}</div>
-      <div className="flex items-baseline gap-1">
-        <span className="text-indigo-400 font-semibold">{item.value}</span>
-        <span className="text-slate-500 text-xs">%</span>
-      </div>
-    </div>
-  );
-}
-
 export function PreviewBlock({ content }: { content: string }) {
   const lines = content.split('\n');
   return (

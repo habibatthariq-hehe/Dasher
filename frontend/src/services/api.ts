@@ -233,6 +233,10 @@ export const api = {
   dnsStatus: () => request<DnsStatus>('/dns/status'),
   dnsZones: () => request<{ zones: DnsZoneSummary[] }>('/dns/zones'),
   dnsZone: (zone: string) => request<DnsZoneData>(`/dns/zones/${encodeURIComponent(zone)}`),
+  dnsCreateZone: (zone_name: string) =>
+    request<DnsPreview & { zone: string }>('/dns/zones', { method: 'POST', body: JSON.stringify({ zone_name }) }),
+  dnsUpdateZone: (identifier: string, zone_name: string) =>
+    request<{ zone: string; previous: string; note: string }>(`/dns/zones/${encodeURIComponent(identifier)}`, { method: 'PUT', body: JSON.stringify({ zone_name }) }),
   dnsRecords: (zone: string) => request<{ records: DnsRecord[] }>(`/dns/zones/${encodeURIComponent(zone)}/records`),
   dnsCalculate: (network: string) => request<{ reverse_zone: string; network: string }>(`/dns/calculate?network=${encodeURIComponent(network)}`),
   dnsPreviewRecord: (zone: string, data: { name: string; record_type: string; value: string; action?: 'add' | 'update' }) =>

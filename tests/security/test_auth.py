@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -84,7 +84,7 @@ class AuthSecurityTest(SecurityTestBase):
         db = SessionLocal()
         user = db.query(User).filter(User.username == "admin").first()
         token = "expiredtoken"
-        db.add(SessionModel(user_id=user.id, token_hash=hash_token(token), expires_at=datetime.utcnow() - timedelta(hours=1)))
+        db.add(SessionModel(user_id=user.id, token_hash=hash_token(token), expires_at=datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=1)))
         db.commit()
         db.close()
         response = self.session.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})

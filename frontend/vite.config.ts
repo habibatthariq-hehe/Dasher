@@ -8,7 +8,6 @@ export default defineConfig({
       output: {
         manualChunks: {
           react: ['react', 'react-dom', 'react-router-dom'],
-          charts: ['recharts'],
           query: ['@tanstack/react-query'],
         },
       },
