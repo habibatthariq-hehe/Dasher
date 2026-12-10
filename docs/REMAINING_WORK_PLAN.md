@@ -26,7 +26,7 @@ Additional work: UI-to-API wiring (DHCP/DNS/Operations pages) and an adoption-to
 
 **Frontend (post-MVP):** WireRouter module (10 pages under `/wirerouter/*`), Login History page (`/sessions`), System Health dashboard card, antislop design system applied across all pages, `frontend/DESIGN.md` created.
 
-**Verification baseline:** `make test` (287 passing), `make test-frontend` (36 Vitest tests), `make lint` (clean), `make build` (frontend builds with split chart bundle), `make deb` (package tree staging; `.deb` built on Debian), `make deb-verify` (11 packaging tests), Alembic upgrade/downgrade verified. The `.deb` was installed and reboot-verified on Debian 12 and 13 VMs; WireRouter datapath (forwarding/NAT/routes/boot persistence) was verified live on Debian 13 including a reboot, and preview-tested against real Kea, ISC and BIND9; remove, default purge and explicit data purge were verified there on earlier builds.
+**Verification baseline:** `make test` (327 passing), `make test-frontend` (36 Vitest tests), `make lint` (clean), `make build` (frontend builds with split chart bundle), `make deb` (package tree staging; `.deb` built on Debian), `make deb-verify` (13 packaging tests), Alembic upgrade/downgrade verified. The `.deb` was installed and reboot-verified on Debian 12 and 13 VMs; WireRouter datapath and real client traffic were verified in both directions between the VMs (including reboot persistence), Kea subnet create/delete and BIND9 zone/record create/delete were applied live on Debian 13, a browser click-through (Playwright/Chromium) covered login, Interfaces, Full Tunnel QR profile creation, and Network pages, and purge -> reinstall -> restore was proven on Debian 12.
 
 ## 2. Guiding principles (unchanged)
 
@@ -108,7 +108,7 @@ Rationale: ship a distributable package first, then close the gap between the ma
 - No unmanaged service configuration overwritten.
 
 
-## Current hardening status (post-MVP; `make test` 287, `ruff`, `make test-frontend` 36, `make build`, `make deb-verify` 11, real Debian 12/13 VM e2e including reboot persistence)
+## Current hardening status (post-MVP; `make test` 327, `ruff`, `make test-frontend` 36, `make build`, `make deb-verify` 13, real Debian 12/13 VM e2e including reboot persistence and browser click-through)
 
 ### Implemented since last update
 - `services/main.py` `bearer`. `monitoring.is_default`. `token_type=cookie`. `utcnow`. `ResourceWarning`. 
@@ -122,15 +122,15 @@ Rationale: ship a distributable package first, then close the gap between the ma
 - **`dasher-admin` CLI**: create/reset/list/set-role users (reset revokes sessions), login-page forgot-password hint, direct first-run bootstrap redirect.
 - **Backend listen-address control**: Administration presets (all/loopback/specific interface), agent drop-in write + delayed restart + health-checked rollback, reboot persistence, `dasher-admin bind-address` terminal recovery. VM-proven including reboot.
 - **Dependencies**: `react-router-dom` 7.18.7 (Dependabot advisories resolved, `npm audit` clean); `.deb` Depends now includes `procps`, `iproute2`, `nftables`, `wireguard-tools`.
+- **Trusted-proxy handling**: forwarded headers honored only from `DASHER_TRUSTED_PROXY` networks (HTTPS middleware, audit IPs, login rate limiting), packaged nginx/Caddy examples, watchdog timer alerting with optional webhook.
+- **Browser/QR/live proofs**: Playwright click-through, QR client onboarding, durable WireGuard rollback from retained backups, minimal host-firewall management, sync-agent remainder converted to `asyncio.to_thread`, and BIND9 initial-zone glue validation fix, all VM-verified in both directions.
 - `docs/progress.md`. 
 
 ### Remaining
-1. `.deb` lifecycle on current build: remove/purge (`DASHER_PURGE_DATA`) re-verification + off-host backup of `/etc/wireguard`, drop-ins, and DB. (Install/upgrade/reboot already proven repeatedly on Debian 12/13.)
-2. HTTPS `DASHER_REQUIRE_HTTPS`+`DASHER_COOKIE_SECURE` + reverse proxy. The listen-address control now makes loopback-behind-proxy a webapp setting; remaining code work is trusted-proxy handling so forwarded headers are honored only from listed proxies and real client IPs are used for rate limiting/audit.
-3. Host/cloud firewall (allow 80/443 or VPN only; never expose 8000) + VPN setup guidance.
-4. First supervised live Kea/BIND9 apply + reload on a target host (preview/staging proven; packet-level WireGuard client traffic from a third host not yet driven).
-5. WireRouter multi-core failover (single-VPS profile implemented and VM-verified 2026-12-09: boot persistence, forwarding/NAT, kill-switch forward isolation, managed routes, full/split client profiles, Private DNS+BIND9 forwarders; spec `docs/superpowers/specs/2026-12-09-wirerouter-vps-profile-design.md`). Remaining: multi-server agents, inter-core probing, route preference switching.
-6. Sync-agent remainder (direct `call_agent` sites in services/operations paths).
-7. SQLite foreign keys + operations hardening.
-8. Frontend click-through pass (bind/Full Tunnel/Private DNS pages verified by component tests and API e2e, not by browser click-through).
-9. Secrets rotation: VM test accounts (`vmtest`), sudo password shared in chat, metrics token if enabled.
+1. Off-host backup destination and scheduled backup rehearsal (backup/restore and purge -> reinstall -> restore proven on the Debian 12 VM; no automated off-host storage yet).
+2. Per-environment HTTPS deployment using the packaged proxy examples and `DASHER_TRUSTED_PROXY` (code support implemented; certificate issuance is operator/domain-specific).
+3. Cloud/provider firewall rules and VPN setup guidance per deployment (host firewall rules are now manageable in Dasher; provider security groups are outside the app).
+4. Supervised first live apply on each new target host as operational practice (Kea/BIND9/WireGuard packet traffic proven on lab VMs in both directions, including browser click-through).
+5. WireRouter multi-core failover (single-VPS profile implemented and VM-verified: boot persistence, forwarding/NAT, kill-switch forward isolation, managed routes, full/split client profiles with QR, durable rollback, Private DNS+BIND9 forwarders; spec `docs/superpowers/specs/2026-12-09-wirerouter-vps-profile-design.md`). Remaining: multi-server agents, inter-core probing, route preference switching. Also deferred: BIND9 split-horizon views and SQLite foreign-key migrations.
+6. SQLite foreign keys + operations hardening.
+7. Secrets rotation: VM test accounts (`vmtest` on both VMs), sudo password shared in chat, metrics token if enabled.

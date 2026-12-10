@@ -12,10 +12,10 @@ A web-based administration platform for Linux network services. Dasher Manager g
 | Area | Capabilities |
 |---|---|
 | **Dashboard** | Hostname/OS/kernel, live CPU, memory, disk, network and uptime, recent activity |
-| **System & Network** | Service status (systemd), interfaces, routes, resolvers, resource charts |
+| **System & Network** | Service status (systemd), interfaces, routes, resolvers, resource charts, host firewall rules (agent-managed nftables table) |
 | **DHCP** | Kea DHCPv4 **and** DHCPv6 subnets/pools/options/reservations, prefix delegation, subnet edit/delete, dry-run previews and paginated leases; ISC DHCP legacy v4 preview/apply (v6 read-only) with EOL warning |
 | **DNS** | BIND9 forward/reverse zones and A/AAAA/CNAME/MX/TXT/NS/PTR records with serial management |
-| **WireRouter** | Single-server WireGuard router profile: interfaces and peers CRUD plus **start/stop, boot persistence (`wg-quick@`), opt-in forwarding/NAT with server-side forward isolation, managed routes, full/split tunnel client profiles (one-time download, Admin + Operator), and Private DNS settings with BIND9 forwarders**, all applied through the root agent with validate/backup/apply/verify/rollback and no server private keys in API output. Snapshot unions live kernel state with on-disk `/etc/wireguard` configs so stopped interfaces stay visible and editable. Multi-core failover remains status-only (single-server architecture). Requires `wireguard-tools`, `iproute2`, `nftables`, and `procps` on the host (package `Depends`). See `docs/superpowers/specs/2026-12-09-wirerouter-vps-profile-design.md` |
+| **WireRouter** | Single-server WireGuard router profile: interfaces and peers CRUD plus **start/stop, boot persistence (`wg-quick@`), opt-in forwarding/NAT with server-side forward isolation, managed routes, full/split tunnel client profiles (one-time download with QR code, Admin + Operator), durable rollback from retained config backups, and Private DNS settings with BIND9 forwarders**, all applied through the root agent with validate/backup/apply/verify/rollback and no server private keys in API output. Snapshot unions live kernel state with on-disk `/etc/wireguard` configs so stopped interfaces stay visible and editable. Multi-core failover remains status-only (single-server architecture). Requires `wireguard-tools`, `iproute2`, `nftables`, and `procps` on the host (package `Depends`). See `docs/superpowers/specs/2026-12-09-wirerouter-vps-profile-design.md` |
 | **Safety** | Preview → validate → backup → apply → verify → rollback, with a persisted transaction state machine |
 | **Security** | Argon2id passwords, cookie sessions + CSRF, rate limiting, RBAC, HTTPS option, full audit log |
 | **Agent** | Root service behind a Unix socket with `SO_PEERCRED` checks, operation allowlist, size/time limits |
@@ -93,7 +93,7 @@ A typical safe change flow is: `POST /api/v1/dhcp/preview` → review the diff/c
 ## Quality checks
 
 ```bash
-make test              # all 287 tests (unit + integration + security + packaging)
+make test              # all 327 tests (unit + integration + security + packaging)
 make test-unit
 make test-integration
 make test-security

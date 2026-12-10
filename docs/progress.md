@@ -364,3 +364,25 @@ Spec: `docs/superpowers/specs/2026-12-09-backend-bind-address-design.md`. Plan: 
 - Verification: `make test` 287 OK, `make lint` clean, `make test-frontend` 36 OK, `make build` OK, `make deb-verify` 11 OK. VM proof on Debian 12: loopback set via API (external port 8000 unreachable, loopback `/health` OK), still loopback-only after reboot (drop-in persisted), specific LAN-IP bind via `dasher-admin bind-address set`, and recovery to `0.0.0.0` via `dasher-admin bind-address reset`. VM-found fixes during verification: the agent health-check window was widened for cold backend starts, and `AF_INET`/`AF_INET6` were added to the agent unit `RestrictAddressFamilies` (without them the agent cannot TCP health-check the backend and always rolled the bind back). Same-version reinstalls need `dpkg -i` or `apt-get install --reinstall` (plain `apt install ./pkg.deb` skips an equal version).
 - Whole-branch review fix pass: concurrent bind changes now conflict (409) instead of racing, restart results are verified and rollback health-checks the old bind, CLI set validates locality and audits best-effort, agent timeouts map to 502 with audit, and successful bind audits are labelled `scheduled` (the agent timer completes the outcome). Deferred minors: timer lost if the agent itself dies mid-change (drop-in persists; terminal recovery documented), health port divergence only under manual port drop-ins (packaged defaults agree), and config formatting normalization by the existing renderer.
 
+
+## Post-MVP - VPS hardening (trusted proxy, backup/restore, watchdog) + remaining live proofs/scope
+
+### Trusted proxy, backup/restore, watchdog, 0.2.0
+- Forwarded headers honored only from `DASHER_TRUSTED_PROXY` networks (HTTPS middleware, audit IPs, login rate limiting); packaged nginx/Caddy examples and run-guide proxy section. VM proof: spoofed headers from an untrusted host get 403, trusted loopback login records the forwarded client IP in audit.
+- `dasher-admin backup`/`restore`: consistent SQLite backup, WireGuard tree, bind drop-in and sysctl sync semantics, private `0600` archives written via temp+rename, path-validated extraction, DB integrity/schema validation before services are stopped, verified service stop/restart with restart-on-failure, DB ownership restored to `dasher`. Version bumped to `0.2.0` everywhere (pyproject, package builder, frontend, uv.lock, changelog).
+- Watchdog: `dasher-watchdog.timer` every 5 minutes checks down interfaces, stale handshakes (real snapshot `handshake_age`), installed-but-inactive Kea/BIND9, and forwarding state; JSONL log plus optional webhook. VM proof: forced down interface produced `interface_down` and `service_inactive` findings.
+
+### Remaining live proofs completed (both VMs)
+- Reversed-direction WireGuard traffic: Debian 12 server + Debian 13 client ping gateway and external IP through full-tunnel NAT (HTTP verified); teardown clean.
+- Live Kea DHCPv4 subnet create/delete on Debian 13 against the real config and service; live BIND9 zone creation required a fix for initial-zone glue validation (scoped relaxation when the zone file does not yet exist), then zone/record create, `named-checkzone` validity, adoption-token zone delete, and pristine `/etc/bind` restore all passed.
+- Browser click-through (Playwright/Chromium against the Debian 12 webapp): login, Interfaces shows `wg0`, Full Tunnel profile creation renders the QR code and client config, Network host-firewall card renders; only console error was the expected pre-login 401 probe.
+- Purge lifecycle on Debian 12 current build: backup taken, `DASHER_PURGE_DATA=1` purge removed package/data/config/drop-ins, reinstall from the `.deb` plus `dasher-admin restore` brought back the original admin login. Found and fixed along the way: Python 3.11 tar extraction portability (manual validated extraction), purge leftover `__pycache__` directories, and the CLI venv re-exec prefix check.
+
+### Scope items implemented
+- QR code for client profile onboarding (frontend `qrcode`).
+- Durable WireGuard rollback: successful interface/peer/profile/delete mutations retain config backups with metadata; list + rollback endpoints and Configuration History rollback UI (no secret contents exposed).
+- Minimal host firewall: agent-managed `dasher_host` nftables table (additive rules, base policies accept), list/set API, Network page rules card.
+- Sync-agent remainder: all direct `call_agent` calls in async handlers converted to `asyncio.to_thread`.
+- Deferred honestly: multi-core failover/multi-server agents, BIND9 split-horizon views, and SQLite FK migrations (no declared FKs exist to enforce without a schema migration).
+
+Final gates at this point: `make test` 327 OK, `make lint` clean, `make test-frontend` 36 OK, `make build` OK, `make deb-verify` 13 OK.
