@@ -17,6 +17,19 @@ class PackagingTest(unittest.TestCase):
         for dep in ("procps", "iproute2", "nftables", "wireguard-tools"):
             self.assertIn(dep, control)
 
+    def test_ubuntu_lts_support_documented(self):
+        changelog = (ROOT / "packaging" / "debian" / "changelog").read_text()
+        self.assertIn("Ubuntu Server LTS", changelog)
+        readme = (ROOT / "README.md").read_text()
+        self.assertIn("Ubuntu Server", readme)
+        guide = (ROOT / "docs" / "RUNNING_ON_DEBIAN.md").read_text()
+        self.assertIn("Ubuntu Server 22.04", guide)
+        self.assertIn("Ubuntu Server 24.04", guide)
+
+    def test_postinst_enables_backup_timer(self):
+        postinst = (ROOT / "packaging" / "debian" / "dasher-manager.postinst").read_text()
+        self.assertIn("dasher-backup.timer", postinst)
+
     def test_maintainer_scripts_lifecycle(self):
         debian = ROOT / "packaging" / "debian"
         postinst = (debian / "dasher-manager.postinst").read_text()

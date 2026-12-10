@@ -1,5 +1,8 @@
 dasher-manager (0.2.0) unstable; urgency=medium
 
+  * Ubuntu Server LTS support: the package installs on Ubuntu 22.04 and
+    24.04 LTS as well as Debian 12/13 (same .deb format and dependencies).
+  * Enable dasher-backup.timer from postinst alongside the watchdog timer.
   * WireRouter single-VPS routing profile: boot persistence, start/stop,
     forwarding/NAT datapath, managed routes, full/split client profiles,
     Private DNS with BIND9 forwarders.

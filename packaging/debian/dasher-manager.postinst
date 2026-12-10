@@ -27,8 +27,8 @@ case "$1" in
     fi
 
     systemctl daemon-reload >/dev/null 2>&1 || true
-    systemctl enable dasher-backend.service dasher-agent.service dasher-watchdog.timer dasher-host-firewall.service >/dev/null 2>&1 || true
-    systemctl restart dasher-backend.service dasher-agent.service dasher-watchdog.timer dasher-host-firewall.service >/dev/null 2>&1 || true
+    systemctl enable dasher-backend.service dasher-agent.service dasher-watchdog.timer dasher-backup.timer dasher-host-firewall.service >/dev/null 2>&1 || true
+    systemctl restart dasher-backend.service dasher-agent.service dasher-watchdog.timer dasher-backup.timer dasher-host-firewall.service >/dev/null 2>&1 || true
     ;;
   abort-upgrade|abort-remove|abort-deconfigure)
     ;;

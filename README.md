@@ -2,7 +2,7 @@
 
 A web-based administration platform for Linux network services. Dasher Manager gives administrators one interface to inspect a server, manage DHCP and DNS configuration safely, and keep an audit trail — without replacing the native services themselves.
 
-- **Target platform:** Debian 12 (Bookworm) / 13 (Trixie), x86_64
+- **Target platform:** Debian 12 (Bookworm) / 13 (Trixie) and Ubuntu Server 22.04 / 24.04 LTS, x86_64
 - **Distribution:** native `.deb` package
 - **Architecture:** single server, unprivileged FastAPI backend + restricted root agent
 - **License:** MIT
@@ -54,7 +54,7 @@ Makefile          developer commands
 
 ### Prerequisites
 
-- Python 3.11+ (3.11 / 3.13 are the supported Debian targets)
+- Python 3.11+ (3.11 / 3.13 are the supported Debian and Ubuntu targets)
 - Node.js 20+, npm 10+
 - Optional: `kea-dhcp4`/`kea-dhcp6`, `dhcpd`, `named` + `named-checkzone` when testing against real services (tests use temp files and don't need them installed)
 
@@ -108,7 +108,7 @@ Tests run in temporary directories with an isolated agent; they never modify hos
 
 ## Documentation & status
 
-- [Running on Debian 12/13 (step-by-step)](docs/RUNNING_ON_DEBIAN.md)
+- [Running on Debian 12/13 or Ubuntu Server LTS (step-by-step)](docs/RUNNING_ON_DEBIAN.md)
 - [Frontend design system](frontend/DESIGN.md) — antislop design direction, palette, typography, component standards
 - [Frontend design (MikroTik-inspired NOC)](docs/FRONTEND-DESIGN.md) — layout model, color system, components, dashboard spec
 - [WireRouter UI/UX specification](frontend/WireRouter-Design.md) — WireGuard core routers, tunnels, peers, topology, routing, full tunnel, private DNS, multi-core failover

@@ -1,6 +1,8 @@
-# Running Dasher Manager on Debian 12 / 13
+# Running Dasher Manager on Debian 12 / 13 or Ubuntu Server LTS
 
-Step-by-step guide to install, verify, and run Dasher Manager on a fresh Debian 12 (Bookworm) or 13 (Trixie) machine.
+Step-by-step guide to install, verify, and run Dasher Manager on a fresh Debian 12 (Bookworm), Debian 13 (Trixie), Ubuntu Server 22.04 LTS (Jammy), or Ubuntu Server 24.04 LTS (Noble) machine.
+
+> **Ubuntu notes:** Ubuntu Server uses the same `.deb` package and the same `apt`, `systemd`, `adduser` and `python3-venv` tooling as Debian, so every command in this guide applies unchanged. Ubuntu 22.04 ships Python 3.10; install `python3.11` there if you build the frontend/backend from source (the packaged `.deb` bundles its own venv). `ufw` is enabled by default on Ubuntu Server: allow your management port (e.g. `sudo ufw allow 8000/tcp` for the backend, or `443` for the HTTPS proxy) before connecting, and let Dasher's host-firewall rules coexist with `ufw` or manage the firewall in one place.
 
 > **Safety:** Use a disposable VM for evaluation. The DHCP/DNS adapters write to real config files when you apply changes. This guide points the agent at temporary config copies so nothing on the host is modified.
 
