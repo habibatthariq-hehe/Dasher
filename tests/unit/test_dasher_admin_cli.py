@@ -113,5 +113,60 @@ class DasherAdminCliTest(unittest.TestCase):
         self.assertEqual(login_with("NewPass12345").status_code, 200)
 
 
+class BindAddressCliTest(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.systemd_dir = Path(self.temporary.name) / "systemd"
+        self.dropin = self.systemd_dir / "dasher-backend.service.d" / "bind.conf"
+        self.env = {**os.environ, "DASHER_SYSTEMD_DIR": str(self.systemd_dir)}
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def run_cli(self, *args, env=None):
+        return subprocess.run(
+            [sys.executable, str(CLI), *args],
+            cwd=ROOT,
+            env=env or self.env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+    def test_show_default_then_set_then_reset(self):
+        show = self.run_cli("bind-address")
+        self.assertEqual(show.returncode, 0, show.stderr)
+        self.assertIn("0.0.0.0", show.stdout)
+
+        bad = self.run_cli("bind-address", "set", "not-an-ip", "--no-restart")
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertFalse(self.dropin.exists())
+
+        set_result = self.run_cli("bind-address", "set", "127.0.0.1", "--no-restart")
+        self.assertEqual(set_result.returncode, 0, set_result.stderr)
+        self.assertEqual(self.dropin.read_text(), "[Service]\nEnvironment=DASHER_BIND_HOST=127.0.0.1\n")
+
+        shown = self.run_cli("bind-address", "show")
+        self.assertIn("127.0.0.1", shown.stdout)
+
+        reset = self.run_cli("bind-address", "reset", "--no-restart")
+        self.assertEqual(reset.returncode, 0, reset.stderr)
+        self.assertFalse(self.dropin.exists())
+
+    def test_set_with_restart_invokes_systemctl(self):
+        fake_bin = Path(self.temporary.name) / "bin"
+        fake_bin.mkdir()
+        log = Path(self.temporary.name) / "systemctl.log"
+        script = fake_bin / "systemctl"
+        script.write_text(f'#!/bin/sh\necho "$@" >> {log}\n')
+        script.chmod(0o755)
+        env = {**self.env, "PATH": f"{fake_bin}:{os.environ['PATH']}"}
+        result = self.run_cli("bind-address", "set", "203.0.113.9", env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = log.read_text()
+        self.assertIn("daemon-reload", calls)
+        self.assertIn("restart dasher-backend.service", calls)
+
+
 if __name__ == "__main__":
     unittest.main()

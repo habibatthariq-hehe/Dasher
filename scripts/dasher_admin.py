@@ -8,6 +8,8 @@ password without needing to sign in to the web UI:
     sudo dasher-admin create-user alice --role Operator
     sudo dasher-admin reset-password alice
     sudo dasher-admin set-role alice Administrator
+    sudo dasher-admin bind-address            # show listen address
+    sudo dasher-admin bind-address reset      # recover to 0.0.0.0 if the web UI is unreachable
 
 In a source checkout, run it as:
 
@@ -20,7 +22,10 @@ to /var/lib/dasher-manager/Dasher.db, matching the packaged services.
 
 import argparse
 import getpass
+import ipaddress
 import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -154,6 +159,77 @@ def _cmd_set_role(backend, db, args) -> int:
     return 0
 
 
+def _bind_dropin_path() -> Path:
+    base = os.getenv("DASHER_SYSTEMD_DIR") or "/etc/systemd/system"
+    return Path(base) / "dasher-backend.service.d" / "bind.conf"
+
+
+def _validate_bind_host(value: str) -> str:
+    text = value.strip()
+    if text in ("0.0.0.0", "::"):
+        return text
+    try:
+        return str(ipaddress.ip_address(text))
+    except ValueError as exc:
+        raise ValueError(f"invalid listen address: {value!r}") from exc
+
+
+def _restart_backend() -> bool:
+    systemctl = shutil.which("systemctl")
+    if systemctl is None:
+        print("warning: systemctl not found; restart dasher-backend manually", file=sys.stderr)
+        return False
+    ok = True
+    for args in (["daemon-reload"], ["restart", "dasher-backend.service"]):
+        result = subprocess.run([systemctl, *args], capture_output=True, text=True, timeout=30, check=False)
+        if result.returncode != 0:
+            print(f"warning: systemctl {' '.join(args)} failed (rc={result.returncode})", file=sys.stderr)
+            ok = False
+    return ok
+
+
+def _cmd_bind_address(backend, db, args) -> int:
+    action = getattr(args, "bind_action", None) or "show"
+    path = _bind_dropin_path()
+    if action == "show":
+        if path.is_file():
+            host = "0.0.0.0"
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if "DASHER_BIND_HOST=" in line:
+                    host = line.split("DASHER_BIND_HOST=", 1)[1].strip()
+            print(f"Listen address: {host} (from {path})")
+        else:
+            print("Listen address: 0.0.0.0 (package default, no drop-in)")
+        return 0
+    if action == "set":
+        host = _validate_bind_host(args.host)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(f"[Service]\nEnvironment=DASHER_BIND_HOST={host}\n", encoding="utf-8")
+        tmp.chmod(0o644)
+        tmp.replace(path)
+        if args.no_restart:
+            print(f"Listen address set to {host} in {path} (restart skipped).")
+            return 0
+        if not _restart_backend():
+            print("warning: drop-in written but restart failed; run: sudo systemctl daemon-reload && sudo systemctl restart dasher-backend", file=sys.stderr)
+            return 2
+        print(f"Listen address set to {host} and backend restarted.")
+        return 0
+    if action == "reset":
+        path.unlink(missing_ok=True)
+        if args.no_restart:
+            print("Listen address drop-in removed (restart skipped); package default 0.0.0.0 applies on next start.")
+            return 0
+        if not _restart_backend():
+            print("warning: drop-in removed but restart failed; run: sudo systemctl daemon-reload && sudo systemctl restart dasher-backend", file=sys.stderr)
+            return 2
+        print("Listen address reset to package default 0.0.0.0 and backend restarted.")
+        return 0
+    print(f"error: unknown bind-address action '{action}'", file=sys.stderr)
+    return 2
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="dasher-admin", description="Dasher Manager terminal user administration")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -175,11 +251,27 @@ def build_parser() -> argparse.ArgumentParser:
     set_role.add_argument("username")
     set_role.add_argument("role", choices=ROLES)
     set_role.set_defaults(func=_cmd_set_role)
+
+    bind = sub.add_parser("bind-address", help="show or change the backend listen address (terminal recovery)")
+    bind_sub = bind.add_subparsers(dest="bind_action")
+    bind_sub.add_parser("show", help="show the effective listen address")
+    bind_set = bind_sub.add_parser("set", help="set the listen address host (IP, 0.0.0.0, or 127.0.0.1)")
+    bind_set.add_argument("host")
+    bind_set.add_argument("--no-restart", action="store_true")
+    bind_reset = bind_sub.add_parser("reset", help="remove the drop-in and return to the package default 0.0.0.0")
+    bind_reset.add_argument("--no-restart", action="store_true")
+    bind.set_defaults(func=_cmd_bind_address)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "bind-address":
+        try:
+            return args.func(None, None, args)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
     backend = _backend()
     backend["init_database"]()
     db = backend["SessionLocal"]()
