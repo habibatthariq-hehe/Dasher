@@ -268,6 +268,19 @@ Environment=DASHER_ENABLE_METRICS=false
 
 Set those via a backend drop-in (`sudo systemctl edit dasher-backend`), daemon-reload and restart. `DASHER_TRUSTED_PROXY` lists the proxy IPs/CIDRs whose `X-Forwarded-Proto`/`X-Forwarded-For` headers are honored (used for the HTTPS requirement, login rate limiting, and audit client IPs); it is empty (trust nothing) by default, so a directly reachable backend cannot be spoofed with forwarded headers when bound to loopback. Verify: `curl -k https://<host>/` serves Dasher, `http://` redirects to HTTPS, and `http://<host>:8000` is unreachable from another machine.
 
+### Backup and restore
+
+```bash
+sudo dasher-admin backup /var/backups/dasher-$(date +%F).tar.gz
+sudo dasher-admin restore /var/backups/dasher-<date>.tar.gz --yes
+```
+
+Backups use the SQLite backup API for a consistent database and include `/etc/wireguard`, the backend bind drop-in, and the WireRouter sysctl drop-in. The archive is written private (`0600`) because it contains WireGuard private keys: store it only in protected locations. Restore validates the archived database before stopping any service, then stops the backend/agent, restores files, and restarts them. Rehearse a restore on a disposable VM before relying on it.
+
+### Watchdog alerts
+
+`dasher-watchdog.timer` runs the watchdog check every 5 minutes: down interfaces, stale handshakes (default threshold 30 minutes), installed-but-inactive Kea/BIND9 services, and disabled forwarding on routing interfaces. Findings are appended to `/var/log/dasher-manager/watchdog.log` and optionally POSTed to `DASHER_ALERT_WEBHOOK_URL`. Run once manually with `sudo systemctl start dasher-watchdog.service`.
+
 ## 12. Troubleshooting
 
 | Symptom | Check |
@@ -300,6 +313,12 @@ Logs:
 | `DASHER_AGENT_LOG` | `/var/log/Dasher-manager/agent.log` | Agent audit log |
 | `DASHER_COOKIE_SECURE` | false | Secure cookie flag (set true behind HTTPS) |
 | `DASHER_REQUIRE_HTTPS` | false | Reject non-HTTPS requests |
+| `DASHER_TRUSTED_PROXY` | (none) | Comma-separated proxy IPs/CIDRs whose forwarded headers are trusted |
+| `DASHER_ENABLE_DOCS` | true | Serve `/docs` and `/openapi.json` (set false when publicly proxied) |
+| `DASHER_ENABLE_METRICS` | true | Serve `/metrics` (set false or use `DASHER_METRICS_TOKEN` when publicly proxied) |
+| `DASHER_WATCHDOG_HANDSHAKE_MINUTES` | 30 | Watchdog stale-handshake threshold in minutes |
+| `DASHER_ALERT_WEBHOOK_URL` | (none) | Optional watchdog findings webhook (http/https POST) |
+| `DASHER_WATCHDOG_LOG` | `/var/log/dasher-manager/watchdog.log` | Watchdog findings log |
 | `DASHER_FRONTEND_DIR` | bundled `frontend/` (or `frontend/dist` in dev) | Directory with the compiled UI served by the backend |
 
 ---
@@ -307,6 +326,6 @@ Logs:
 ## 14. What is not production-ready yet
 
 - M12 Debian packaging is implemented and repeatedly installed/upgraded/reboot-verified on Debian 12/13 VMs; remove/purge lifecycle on the current build should be re-verified before production use.
-- Backend binds `0.0.0.0:8000` (plain HTTP) by default. For any exposure beyond a trusted LAN/VPN, set the listen address to loopback or a VPN interface (Administration → Backend Listen Address, or `dasher-admin bind-address set <ip>`) and put an HTTPS reverse proxy in front. Trusted-proxy header handling (honoring forwarded headers only from listed proxies) is not implemented yet, so the backend port must not be reachable directly from untrusted networks.
+- Backend binds `0.0.0.0:8000` (plain HTTP) by default. For any exposure beyond a trusted LAN/VPN, set the listen address to loopback or a VPN interface (Administration → Backend Listen Address, or `dasher-admin bind-address set <ip>`), put an HTTPS reverse proxy in front, and set `DASHER_TRUSTED_PROXY` to the proxy addresses so forwarded headers are honored only from them. The backend port must not be reachable directly from untrusted networks. See the reverse-proxy subsection in section 11.
 - No multi-server support; single-server only. WireRouter multi-core failover is status-only.
 - Run on a disposable machine until you've validated the adapter workflows you intend to use, and supervise the first live DHCP/DNS/WireGuard applies on a new target.

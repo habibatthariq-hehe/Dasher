@@ -204,6 +204,7 @@ class BackupCliTest(unittest.TestCase):
         conn = sqlite3.connect(self.db_path)
         conn.execute("CREATE TABLE marker (value TEXT)")
         conn.execute("INSERT INTO marker VALUES ('keep-me')")
+        conn.execute("CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT)")
         conn.commit()
         conn.close()
         (self.wg_dir / "wg0.conf").write_text("[Interface]\nPrivateKey = SECRETKEY\nListenPort = 51820\n")
@@ -276,6 +277,29 @@ class BackupCliTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.root.parent / "evil.txt").exists())
         self.assertEqual((self.wg_dir / "wg0.conf").read_text(), before)
+
+    def test_backup_archive_is_private(self):
+        result = self.run_cli("backup", str(self.archive))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.archive.stat().st_mode & 0o777, 0o600)
+
+    def test_restore_corrupt_db_rejected_and_live_db_intact(self):
+        import sqlite3
+        import tarfile
+
+        corrupt = self.root / "corrupt.tar.gz"
+        payload = self.root / "notadb.txt"
+        payload.write_text("this is not a database")
+        with tarfile.open(corrupt, "w:gz") as tf:
+            tf.add(payload, arcname="Dasher.db")
+        result = self.run_cli("restore", str(corrupt), "--yes", "--no-restart")
+        self.assertNotEqual(result.returncode, 0)
+        conn = sqlite3.connect(self.db_path)
+        try:
+            rows = conn.execute("SELECT value FROM marker").fetchall()
+        finally:
+            conn.close()
+        self.assertEqual(rows, [("keep-me",)])
 
     def test_restore_prompt_abort(self):
         self.assertEqual(self.run_cli("backup", str(self.archive)).returncode, 0)

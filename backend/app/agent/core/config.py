@@ -99,7 +99,7 @@ class AgentSettings:
     systemd_system_dir: str = os.getenv("DASHER_SYSTEMD_DIR", "/etc/systemd/system")
     bind_port: int = field(default_factory=lambda: _int_env("DASHER_BIND_PORT", 8000) or 8000)
     watchdog_handshake_max_age_minutes: int = field(
-        default_factory=lambda: _int_env("DASHER_WATCHDOG_HANDSHAKE_MINUTES", 30) or 30
+        default_factory=lambda: _int_env("DASHER_WATCHDOG_HANDSHAKE_MINUTES", _int_env("DASHER_WATCHDOG_HANDSHAKE_MAX_AGE", 30)) or 30
     )
     config_paths: dict[str, str] = field(default_factory=lambda: {**DEFAULT_CONFIGS, **_json_env("DASHER_AGENT_CONFIGS", {})})
     service_units: frozenset[str] = field(default_factory=lambda: frozenset(

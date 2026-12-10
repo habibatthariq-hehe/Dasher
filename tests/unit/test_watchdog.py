@@ -85,6 +85,26 @@ class WatchdogTest(unittest.TestCase):
                 result = watchdog.run_check(settings)
             self.assertEqual([f["check"] for f in result["findings"]], ["forwarding_disabled"])
 
+    def test_unavailable_snapshot_is_an_error_finding(self):
+        with tempfile.TemporaryDirectory() as base:
+            settings = _settings(base)
+            snap = {"available": False, "reason": "WireGuard tooling is not installed", "interfaces": [], "peers": []}
+            with patch.object(watchdog.wireguard, "snapshot", return_value=snap), \
+                    patch.object(watchdog.shutil, "which", return_value=None), \
+                    patch.object(watchdog, "_forwarding_enabled", return_value=True):
+                result = watchdog.run_check(settings)
+            self.assertEqual([f["check"] for f in result["findings"]], ["wireguard_unavailable"])
+
+    def test_intentionally_stopped_interface_does_not_alert(self):
+        with tempfile.TemporaryDirectory() as base:
+            settings = _settings(base)
+            snap = _snapshot(interfaces=[{"name": "wg0", "state": "down", "routing_enabled": False, "boot_persistent": False}])
+            with patch.object(watchdog.wireguard, "snapshot", return_value=snap), \
+                    patch.object(watchdog.shutil, "which", return_value=None), \
+                    patch.object(watchdog, "_forwarding_enabled", return_value=True):
+                result = watchdog.run_check(settings)
+            self.assertEqual(result["findings"], [])
+
     def test_webhook_failure_is_tolerated_and_reported(self):
         with tempfile.TemporaryDirectory() as base:
             settings = _settings(base)

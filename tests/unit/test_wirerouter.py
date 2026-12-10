@@ -99,6 +99,7 @@ class WireRouterSnapshotTest(unittest.TestCase):
         self.assertEqual(peers[0]["rx_bytes"], 2560)
         self.assertEqual(peers[0]["tx_bytes"], 1310720)
         self.assertEqual(peers[0]["persistent_keepalive"], 25)
+        self.assertEqual(peers[0]["handshake_age"], 65)
         self.assertEqual(peers[0]["allowed_ips"], ["10.0.0.2/32", "fd00::2/128"])
         self.assertEqual(peers[1]["state"], "never_connected")
         self.assertEqual(peers[1]["rx_bytes"], 0)

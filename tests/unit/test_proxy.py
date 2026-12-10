@@ -66,6 +66,21 @@ class EffectiveSchemeTest(unittest.TestCase):
         headers = {"x-forwarded-proto": "https"}
         self.assertEqual(effective_scheme(headers, "127.0.0.1", self.nets, "http"), "https")
 
+    def test_forwarded_proto_rightmost_wins(self):
+        headers = {"x-forwarded-proto": "https, http"}
+        self.assertEqual(effective_scheme(headers, "127.0.0.1", self.nets, "http"), "http")
+
+    def test_non_ip_forwarded_tokens_skipped(self):
+        headers = {"x-forwarded-for": "garbage, 1.2.3.4, 127.0.0.1"}
+        nets = parse_trusted_proxies("127.0.0.1")
+        self.assertEqual(effective_client_ip(headers, "127.0.0.1", nets), "1.2.3.4")
+
+    def test_strict_network_parse_and_ipv4_mapped_peer(self):
+        with self.assertRaises(ValueError):
+            parse_trusted_proxies("127.0.0.1/24")
+        nets = parse_trusted_proxies("127.0.0.1")
+        self.assertTrue(is_trusted_proxy("::ffff:127.0.0.1", nets))
+
     def test_direct_https_without_headers(self):
         self.assertEqual(effective_scheme({}, "198.51.100.9", self.nets, "https"), "https")
 

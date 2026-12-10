@@ -1,6 +1,6 @@
 """Periodic WireRouter/service health checks with webhook alerting.
 
-Run by `dasher-watchdog.timer` as `python -m backend.app.agent.watchdog`.
+Run by `dasher-watchdog.timer` as `python -m backend.app.agent.operations.watchdog`.
 Findings are appended as JSON lines to the watchdog log and, when
 DASHER_ALERT_WEBHOOK_URL is set, POSTed to that webhook. Missing optional
 binaries are not findings; installed-but-inactive services are.
@@ -40,7 +40,7 @@ def _forwarding_enabled() -> bool | None:
 def _threshold_minutes(settings: object) -> int:
     raw = getattr(settings, "watchdog_handshake_max_age_minutes", None)
     if raw is None:
-        raw = os.getenv("DASHER_WATCHDOG_HANDSHAKE_MINUTES")
+        raw = os.getenv("DASHER_WATCHDOG_HANDSHAKE_MINUTES") or os.getenv("DASHER_WATCHDOG_HANDSHAKE_MAX_AGE")
     try:
         return max(1, int(raw) if raw is not None else 30)
     except (TypeError, ValueError):
@@ -53,7 +53,16 @@ def run_check(settings: object, *, now: datetime | None = None, webhook_url: str
     snapshot = wireguard.snapshot(settings)
     findings: list[dict] = []
 
+    if snapshot.get("available") is False:
+        findings.append({
+            "check": "wireguard_unavailable",
+            "severity": "error",
+            "message": snapshot.get("reason") or "WireGuard snapshot unavailable",
+        })
+
     for iface in snapshot.get("interfaces") or []:
+        if iface.get("boot_persistent") is False:
+            continue
         if iface.get("state") == "down":
             findings.append({
                 "check": "interface_down",
@@ -116,15 +125,19 @@ def run_check(settings: object, *, now: datetime | None = None, webhook_url: str
     webhook_status = "skipped"
     url = webhook_url or os.getenv("DASHER_ALERT_WEBHOOK_URL")
     if url and findings:
-        payload = json.dumps({"timestamp": timestamp, "findings": findings}).encode("utf-8")
-        request = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
-        try:
-            with urllib.request.urlopen(request, timeout=5) as response:
-                response.read()
-            webhook_status = "sent"
-        except Exception as exc:
+        if not url.lower().startswith(("http://", "https://")):
             webhook_status = "failed"
-            print(f"watchdog: webhook delivery failed: {exc}", file=sys.stderr, flush=True)
+            print("watchdog: webhook URL must use http or https", file=sys.stderr, flush=True)
+        else:
+            payload = json.dumps({"timestamp": timestamp, "findings": findings}).encode("utf-8")
+            request = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
+            try:
+                with urllib.request.urlopen(request, timeout=5) as response:
+                    response.read(65536)
+                webhook_status = "sent"
+            except Exception as exc:
+                webhook_status = "failed"
+                print(f"watchdog: webhook delivery failed: {exc}", file=sys.stderr, flush=True)
 
     return {"checked_at": timestamp, "findings": findings, "webhook": webhook_status}
 

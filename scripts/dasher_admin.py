@@ -356,10 +356,17 @@ def _cmd_backup(backend, db, args) -> int:
                 "entries": entries,
             }
             (staging / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-            with tarfile.open(destination, "w:gz") as archive:
-                for path in sorted(staging.rglob("*")):
-                    if path.is_file():
-                        archive.add(path, arcname=str(path.relative_to(staging)))
+            tmp_destination = destination.with_name(destination.name + f".tmp{os.getpid()}")
+            try:
+                with tarfile.open(tmp_destination, "w:gz") as archive:
+                    for path in sorted(staging.rglob("*")):
+                        if path.is_file():
+                            archive.add(path, arcname=str(path.relative_to(staging)))
+                tmp_destination.chmod(0o600)
+                os.replace(tmp_destination, destination)
+            except BaseException:
+                tmp_destination.unlink(missing_ok=True)
+                raise
     except (OSError, sqlite3.Error, tarfile.TarError) as exc:
         print(f"error: backup failed: {exc}", file=sys.stderr)
         return 2
@@ -382,7 +389,15 @@ def _cmd_restore(backend, db, args) -> int:
     for member in members:
         name = member.name
         parts = Path(name).parts
-        if Path(name).is_absolute() or ".." in parts or member.issym() or member.islnk():
+        if (
+            Path(name).is_absolute()
+            or ".." in parts
+            or member.issym()
+            or member.islnk()
+            or member.isdev()
+            or member.isfifo()
+            or (member.mode & 0o7000)
+        ):
             print(f"error: unsafe archive member: {name!r}", file=sys.stderr)
             return 2
     names = {str(Path(m.name)) for m in members}
@@ -398,16 +413,33 @@ def _cmd_restore(backend, db, args) -> int:
         if answer.strip().lower() not in ("y", "yes"):
             print("Restore aborted.")
             return 2
+    stopped = False
     try:
         with tempfile.TemporaryDirectory() as temporary:
             staging = Path(temporary)
             with tarfile.open(archive_path) as archive:
+                archive.extractall(staging, filter="data")
+            staged_db = staging / "Dasher.db"
+            try:
+                conn = sqlite3.connect(f"file:{staged_db}?mode=ro", uri=True)
                 try:
-                    archive.extractall(staging, filter="data")
-                except TypeError:
-                    archive.extractall(staging)
+                    integrity = conn.execute("PRAGMA integrity_check").fetchone()
+                    users_table = conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table' AND name='users'"
+                    ).fetchone()
+                finally:
+                    conn.close()
+            except sqlite3.Error as exc:
+                print(f"error: archived database is invalid: {exc}", file=sys.stderr)
+                return 2
+            if not integrity or integrity[0] != "ok" or users_table is None:
+                print("error: archived database failed integrity or schema validation", file=sys.stderr)
+                return 2
             if not args.no_restart:
-                _systemctl_call(["stop", "dasher-backend.service", "dasher-agent.service"])
+                if not _systemctl_call(["stop", "dasher-backend.service", "dasher-agent.service"]):
+                    print("error: could not stop Dasher services; restore aborted before writing files", file=sys.stderr)
+                    return 2
+                stopped = True
             db_path = _backup_db_path()
             db_path.parent.mkdir(parents=True, exist_ok=True)
             if db_path.exists():
@@ -426,8 +458,8 @@ def _cmd_restore(backend, db, args) -> int:
 
                 dasher = pwd.getpwnam("dasher")
                 os.chown(db_path, dasher.pw_uid, dasher.pw_gid)
-            except (KeyError, OSError):
-                pass
+            except (KeyError, OSError) as exc:
+                print(f"warning: could not chown restored database to dasher user ({exc}); backend may not write to it", file=sys.stderr)
             try:
                 db_path.chmod(0o640)
             except OSError:
@@ -438,6 +470,8 @@ def _cmd_restore(backend, db, args) -> int:
                 if wg_dir.exists():
                     shutil.rmtree(wg_dir)
                 shutil.copytree(staged_wg, wg_dir, dirs_exist_ok=True)
+            else:
+                print("warning: archive has no wireguard tree; keeping current WireGuard configuration", file=sys.stderr)
             staged_dropin = staging / "systemd" / "dasher-backend.service.d" / "bind.conf"
             current_dropin = _backup_systemd_dir() / "dasher-backend.service.d" / "bind.conf"
             if staged_dropin.is_file():
@@ -453,12 +487,17 @@ def _cmd_restore(backend, db, args) -> int:
             else:
                 sysctl_path.unlink(missing_ok=True)
             if not args.no_restart:
-                _systemctl_call(["daemon-reload"])
-                if not _systemctl_call(["restart", "dasher-backend.service", "dasher-agent.service"]):
+                reload_ok = _systemctl_call(["daemon-reload"])
+                restart_ok = _systemctl_call(["restart", "dasher-backend.service", "dasher-agent.service"])
+                if not (reload_ok and restart_ok):
                     print("warning: files restored but service restart failed; restart manually", file=sys.stderr)
                     return 2
-    except (OSError, sqlite3.Error, tarfile.TarError) as exc:
+    except (OSError, sqlite3.Error, tarfile.TarError, TypeError) as exc:
         print(f"error: restore failed: {exc}", file=sys.stderr)
+        if stopped:
+            print("attempting to restart Dasher services after failed restore...", file=sys.stderr)
+            _systemctl_call(["daemon-reload"])
+            _systemctl_call(["restart", "dasher-backend.service", "dasher-agent.service"])
         return 2
     print("Restore complete.")
     return 0

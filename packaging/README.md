@@ -40,7 +40,7 @@ make deb
 
 This runs the frontend build, then `scripts/build_deb.py`, which stages the full
 package tree and calls `dpkg-deb --build` when available. The resulting package
-is written to `dist-deb/dasher-manager_0.1.0_amd64.deb`.
+is written to `dist-deb/dasher-manager_0.2.0_amd64.deb`.
 
 On non-Debian hosts `dpkg-deb` may be absent; the script still stages and
 validates the complete package tree under `dist-deb/tree` for inspection, and
@@ -69,9 +69,9 @@ validates the complete package tree under `dist-deb/tree` for inspection, and
 ## Verify a built package
 
 ```bash
-dpkg-deb -I dist-deb/dasher-manager_0.1.0_amd64.deb     # metadata
-dpkg-deb -c dist-deb/dasher-manager_0.1.0_amd64.deb     # contents
-sudo apt install ./dist-deb/dasher-manager_0.1.0_amd64.deb
+dpkg-deb -I dist-deb/dasher-manager_0.2.0_amd64.deb     # metadata
+dpkg-deb -c dist-deb/dasher-manager_0.2.0_amd64.deb     # contents
+sudo apt install ./dist-deb/dasher-manager_0.2.0_amd64.deb
 systemctl status dasher-backend dasher-agent
 curl http://127.0.0.1:8000/health   # also reachable on the machine IP + VPN; bound 0.0.0.0 (DASHER_BIND_HOST/DASHER_BIND_PORT)
 ```
