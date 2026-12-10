@@ -148,6 +148,60 @@ class Bind9AgentTest(unittest.TestCase):
         self.assertEqual(result["reverse_zone"], "0.20.10.in-addr.arpa")
 
 
+class InitialZoneTest(unittest.TestCase):
+    def _settings(self, base):
+        named = Path(base) / "named.conf"
+        named.write_text("")
+        return replace(
+            agent_settings,
+            config_paths={"bind9": str(named)},
+            zone_dir=str(Path(base) / "zones"),
+            backup_dir=str(Path(base) / "backups"),
+            staging_dir=str(Path(base) / "staging"),
+        )
+
+    def test_new_zone_ns_preview_and_apply_relax_glue_validation(self):
+        from backend.app.agent.ipc.protocol import AgentRequest
+
+        glue_error = {
+            "available": True, "valid": False,
+            "message": "zone test.local/IN: NS 'ns1.test.local' has no address records (A or AAAA)\nzone test.local/IN: not loaded due to errors.",
+        }
+        with tempfile.TemporaryDirectory() as base:
+            settings = self._settings(base)
+            Path(settings.zone_dir).mkdir(parents=True)
+            with patch.object(bind9, "_checkzone", return_value=dict(glue_error)):
+                preview = bind9.dispatch_bind9(settings, AgentRequest(
+                    operation="dns.bind9.zone.preview", request_id="t1",
+                    parameters={"zone": "test.local", "name": "@", "record_type": "NS", "value": "ns1.test.local.", "action": "add"},
+                ))
+                self.assertIn("candidate_id", preview)
+                applied = bind9.dispatch_bind9(settings, AgentRequest(
+                    operation="dns.bind9.zone.apply", request_id="t2",
+                    parameters={"zone": "test.local", "candidate_id": preview["candidate_id"]},
+                ))
+            self.assertTrue(applied["applied"])
+            self.assertTrue((Path(settings.zone_dir) / "test.local.zone").is_file())
+
+    def test_existing_zone_still_rejects_glue_error(self):
+        from backend.app.agent.ipc.protocol import AgentRequest
+
+        glue_error = {
+            "available": True, "valid": False,
+            "message": "zone test.local/IN: NS 'ns1.test.local' has no address records (A or AAAA)\nzone test.local/IN: not loaded due to errors.",
+        }
+        with tempfile.TemporaryDirectory() as base:
+            settings = self._settings(base)
+            Path(settings.zone_dir).mkdir(parents=True)
+            (Path(settings.zone_dir) / "test.local.zone").write_text("$ORIGIN test.local.\n@ IN SOA ns1 hostmaster ( 1 3600 600 86400 300 )\n")
+            with patch.object(bind9, "_checkzone", return_value=dict(glue_error)):
+                with self.assertRaises(ValueError):
+                    bind9.dispatch_bind9(settings, AgentRequest(
+                        operation="dns.bind9.zone.preview", request_id="t1",
+                        parameters={"zone": "test.local", "name": "@", "record_type": "NS", "value": "ns1.test.local.", "action": "add"},
+                    ))
+
+
 class ForwardersTest(unittest.TestCase):
     def _setup(self, base):
         from backend.app.agent.ipc.protocol import AgentRequest

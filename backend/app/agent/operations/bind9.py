@@ -315,6 +315,24 @@ def _set_forwarders(settings: AgentSettings, parameters: dict) -> dict:
     }
 
 
+_INITIAL_ZONE_ERROR_PATTERNS = ("has no address records", "has no NS records", "not loaded due to errors")
+
+
+def _initial_zone_validation_ok(validation: dict) -> bool:
+    """True when the only checkzone errors are missing-NS/glue errors.
+
+    A brand-new zone cannot pass named-checkzone with only an NS record (no
+    glue address yet) or only a glue record (no NS yet); the operator adds
+    the missing half in the next change. Any other error stays fatal.
+    """
+    if validation.get("valid"):
+        return True
+    lines = [line.strip() for line in str(validation.get("message") or "").splitlines() if line.strip()]
+    if not lines:
+        return False
+    return all(any(pattern in line for pattern in _INITIAL_ZONE_ERROR_PATTERNS) for line in lines)
+
+
 def dispatch_bind9(settings: AgentSettings, request: AgentRequest) -> dict:
     operation = request.operation
     parameters = request.parameters
@@ -351,7 +369,10 @@ def dispatch_bind9(settings: AgentSettings, request: AgentRequest) -> dict:
             raise ValueError("unknown record action")
         validation = _checkzone(settings, zone, candidate)
         if not validation["valid"]:
-            raise ValueError(f"zone validation failed: {validation['message']}")
+            if not path.is_file() and _initial_zone_validation_ok(validation):
+                validation = {**validation, "valid": True, "message": "initial zone: add the matching NS/glue record next; " + str(validation.get("message") or "")}
+            else:
+                raise ValueError(f"zone validation failed: {validation['message']}")
         staged = _stage_zone(settings, candidate)
         return {"candidate_id": staged, "zone": zone, "preview": candidate, "diff": unified_diff(content, candidate), "validation": validation}
     if operation == "dns.bind9.zone.apply":
@@ -362,7 +383,10 @@ def dispatch_bind9(settings: AgentSettings, request: AgentRequest) -> dict:
         content = candidate.read_text(encoding="utf-8")
         validation = _checkzone(settings, zone, content)
         if not validation["valid"]:
-            raise ValueError(f"zone validation failed: {validation['message']}")
+            if not _zone_path(settings, zone).is_file() and _initial_zone_validation_ok(validation):
+                validation = {**validation, "valid": True, "message": "initial zone: add the matching NS/glue record next; " + str(validation.get("message") or "")}
+            else:
+                raise ValueError(f"zone validation failed: {validation['message']}")
         if parameters.get("dry_run"):
             return {"applied": False, "dry_run": True, "zone": zone, "preview": content, "validation": validation}
         result = _apply_zone(settings, zone, content)
