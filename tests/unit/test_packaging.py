@@ -64,6 +64,8 @@ class PackagingTest(unittest.TestCase):
         self.assertIn("-/etc/sysctl.d", agent)
         self.assertIn("-/etc/systemd/system", agent)
         self.assertIn("Environment=DASHER_BIND_PORT=8000", agent)
+        read_write = next(line for line in agent.splitlines() if line.startswith("ReadWritePaths="))
+        self.assertIn("-/etc/dasher-manager", read_write)
         # The agent health-checks the backend over TCP after a bind restart.
         self.assertIn("AF_INET AF_INET6", agent)
 

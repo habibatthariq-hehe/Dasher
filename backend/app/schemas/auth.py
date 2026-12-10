@@ -1,7 +1,7 @@
 import ipaddress
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
 
 
 def _validate_username(value: str) -> str:
@@ -92,6 +92,45 @@ class BindUpdate(BaseModel):
             return str(ipaddress.ip_address(text))
         except ValueError as exc:
             raise ValueError(f"invalid listen address: {value!r}") from exc
+
+
+class FirewallRule(BaseModel):
+    direction: Literal["input", "forward", "output"]
+    action: Literal["accept", "drop", "reject"]
+    protocol: Literal["tcp", "udp", "any"] = "any"
+    port: int | None = None
+    source: str | None = None
+
+    @field_validator("port")
+    @classmethod
+    def port_range(cls, value: int | None) -> int | None:
+        if value is None:
+            return None
+        if not (1 <= value <= 65535):
+            raise ValueError("port must be 1-65535")
+        return value
+
+    @field_validator("source")
+    @classmethod
+    def source_network(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            return str(ipaddress.ip_network(value, strict=False))
+        except ValueError as exc:
+            raise ValueError(f"invalid source network: {value!r}") from exc
+
+    @model_validator(mode="after")
+    def port_requires_protocol(self):
+        if self.protocol != "any" and self.port is None:
+            raise ValueError("port is required for tcp/udp rules")
+        if self.protocol == "any" and self.port is not None:
+            raise ValueError("port must be null for protocol 'any'")
+        return self
+
+
+class FirewallUpdate(BaseModel):
+    rules: list[FirewallRule]
 
 
 class SettingsUpdate(BaseModel):

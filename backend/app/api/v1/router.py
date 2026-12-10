@@ -14,6 +14,7 @@ from ...schemas import (
     ApiTokenOut,
     BindUpdate,
     Candidate,
+    FirewallUpdate,
     PasswordChange,
     RecordCreate,
     RecordUpdate,
@@ -421,6 +422,38 @@ async def update_system_bind(
             http_status = status.HTTP_502_BAD_GATEWAY
         raise HTTPException(status_code=http_status, detail=str(exc)) from exc
     record_audit(db, "system.bind.update", data.host, "scheduled", request, user.id)
+    return result
+
+
+@router.get("/system/firewall")
+async def get_system_firewall(user: User = Depends(require_roles("Administrator", "Operator"))):
+    try:
+        return await asyncio.to_thread(call_agent, "system.firewall.list", {}, 20)
+    except (AgentError, TimeoutError, OSError) as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+
+@router.put("/system/firewall")
+async def update_system_firewall(
+    data: FirewallUpdate,
+    request: Request,
+    db: ORMSession = Depends(get_db),
+    user: User = Depends(require_roles("Administrator")),
+):
+    params = {"rules": [rule.model_dump() for rule in data.rules]}
+    try:
+        result = await asyncio.to_thread(call_agent, "system.firewall.set", params, 20)
+    except (AgentError, TimeoutError, OSError) as exc:
+        code = exc.code if isinstance(exc, AgentError) else "agent_unavailable"
+        record_audit(db, "system.firewall.update", "host-firewall", f"error:{code}", request, user.id)
+        if code == "invalid_parameters":
+            http_status = status.HTTP_422_UNPROCESSABLE_ENTITY
+        elif code == "conflict":
+            http_status = status.HTTP_409_CONFLICT
+        else:
+            http_status = status.HTTP_502_BAD_GATEWAY
+        raise HTTPException(status_code=http_status, detail=str(exc)) from exc
+    record_audit(db, "system.firewall.update", "host-firewall", "success", request, user.id)
     return result
 
 

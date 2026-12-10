@@ -98,6 +98,7 @@ class AgentSettings:
     wireguard_dir: str = os.getenv("DASHER_WIREGUARD_DIR", "/etc/wireguard")
     systemd_system_dir: str = os.getenv("DASHER_SYSTEMD_DIR", "/etc/systemd/system")
     bind_port: int = field(default_factory=lambda: _int_env("DASHER_BIND_PORT", 8000) or 8000)
+    host_firewall_path: str = os.getenv("DASHER_HOST_FIREWALL_NFT", "/etc/dasher-manager/host-firewall.nft")
     watchdog_handshake_max_age_minutes: int = field(
         default_factory=lambda: _int_env("DASHER_WATCHDOG_HANDSHAKE_MINUTES", _int_env("DASHER_WATCHDOG_HANDSHAKE_MAX_AGE", 30)) or 30
     )

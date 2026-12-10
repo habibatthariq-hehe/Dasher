@@ -1,6 +1,8 @@
 import type {
   ApiTokenCreated,
   BackendBind,
+  FirewallRule,
+  HostFirewall,
   ApiTokenRecord,
   AuditLogRecord,
   CpuMetrics,
@@ -163,6 +165,9 @@ export const api = {
     ),
   settings: () => request<{ settings: SettingsRecord[] }>('/settings'),
   backendBind: () => request<BackendBind>('/system/bind'),
+  hostFirewall: () => request<HostFirewall>('/system/firewall'),
+  updateHostFirewall: (rules: FirewallRule[]) =>
+    request<HostFirewall>('/system/firewall', { method: 'PUT', body: JSON.stringify({ rules }) }),
   updateBackendBind: (host: string) =>
     request<{ host: string; port: number; restarting: boolean }>('/system/bind', {
       method: 'PUT',

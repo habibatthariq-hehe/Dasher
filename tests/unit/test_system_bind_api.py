@@ -115,5 +115,31 @@ class SystemBindApiTest(unittest.TestCase):
         self.assertEqual(r.status_code, 409, r.text)
 
 
+    def test_firewall_get_and_put(self):
+        rules = [{"direction": "input", "action": "drop", "protocol": "tcp", "port": 23, "source": None}]
+        with _patch.object(router_module, "call_agent", return_value={"rules": rules, "path": "/x/host-firewall.nft"}) as m:
+            r = self.client.get("/api/v1/system/firewall")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(m.call_args.args[0], "system.firewall.list")
+
+        with _patch.object(router_module, "call_agent", return_value={"rules": rules, "applied": True}) as m:
+            r = self.client.put("/api/v1/system/firewall", json={"rules": rules},
+                                headers={"X-CSRF-Token": self.client.cookies.get("dasher_csrf")})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(m.call_args.args[0], "system.firewall.set")
+        self.assertEqual(m.call_args.args[1], {"rules": rules})
+
+        operator = self._login("opbind")
+        with _patch.object(router_module, "call_agent", return_value={"applied": True}):
+            r = operator.put("/api/v1/system/firewall", json={"rules": rules},
+                             headers={"X-CSRF-Token": operator.cookies.get("dasher_csrf")})
+        self.assertEqual(r.status_code, 403)
+
+        r = self.client.put("/api/v1/system/firewall", json={"rules": [
+            {"direction": "input", "action": "accept", "protocol": "tcp", "port": None, "source": None},
+        ]}, headers={"X-CSRF-Token": self.client.cookies.get("dasher_csrf")})
+        self.assertEqual(r.status_code, 422)
+
+
 if __name__ == "__main__":
     unittest.main()

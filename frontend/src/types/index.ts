@@ -506,6 +506,19 @@ export interface WireRouterInterfaceUpdate {
   routes?: string[];
 }
 
+export interface FirewallRule {
+  direction: 'input' | 'forward' | 'output';
+  action: 'accept' | 'drop' | 'reject';
+  protocol: 'tcp' | 'udp' | 'any';
+  port: number | null;
+  source: string | null;
+}
+
+export interface HostFirewall {
+  rules: FirewallRule[];
+  path?: string;
+}
+
 export interface BackendBind {
   host: string;
   port: number;

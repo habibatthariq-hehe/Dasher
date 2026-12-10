@@ -3,6 +3,8 @@ from .auth import (
     ApiTokenCreated,
     ApiTokenOut,
     BindUpdate,
+    FirewallRule,
+    FirewallUpdate,
     PasswordChange,
     SessionOut,
     SettingsUpdate,
@@ -27,5 +29,5 @@ __all__ = [
     "SubnetCreate", "SubnetUpdate", "SubnetApply", "SubnetCandidate", "ReservationCreate", "SubnetCalculateParams",
     "ZoneCreate", "ZoneUpdate", "RecordCreate", "RecordUpdate", "Candidate", "ZoneApply",
     "WireRouterInterfaceCreate", "WireRouterInterfaceUpdate", "WireRouterPeerCreate", "WireRouterPeerUpdate",
-    "WireRouterSettingsUpdate", "ClientProfileCreate",
+    "WireRouterSettingsUpdate", "ClientProfileCreate", "FirewallRule", "FirewallUpdate",
 ]
