@@ -180,7 +180,7 @@ class InitialZoneTest(unittest.TestCase):
                     operation="dns.bind9.zone.apply", request_id="t2",
                     parameters={"zone": "test.local", "candidate_id": preview["candidate_id"]},
                 ))
-            self.assertTrue(applied["applied"])
+            self.assertIn("backup_id", applied)
             self.assertTrue((Path(settings.zone_dir) / "test.local.zone").is_file())
 
     def test_existing_zone_still_rejects_glue_error(self):
