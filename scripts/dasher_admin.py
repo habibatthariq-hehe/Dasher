@@ -419,6 +419,19 @@ def _cmd_restore(backend, db, args) -> int:
             finally:
                 target.close()
                 source.close()
+            # The backend runs unprivileged as the dasher user; a root-owned
+            # restored database would be read-only to it.
+            try:
+                import pwd
+
+                dasher = pwd.getpwnam("dasher")
+                os.chown(db_path, dasher.pw_uid, dasher.pw_gid)
+            except (KeyError, OSError):
+                pass
+            try:
+                db_path.chmod(0o640)
+            except OSError:
+                pass
             staged_wg = staging / "wireguard"
             wg_dir = _backup_wg_dir()
             if staged_wg.is_dir():
