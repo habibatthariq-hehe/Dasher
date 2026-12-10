@@ -238,7 +238,19 @@ curl -c /tmp/cookies -b /tmp/cookies -X POST \
 
 ---
 
-## 11. Troubleshooting
+## 11. Changing the backend listen address
+
+The packaged backend binds `0.0.0.0:8000` by default (all interfaces). An Administrator can change this in the webapp under **Administration → Backend Listen Address**: all interfaces, loopback only (`127.0.0.1`, reachable from other machines only through a same-host reverse proxy on HTTPS or an SSH tunnel), or one specific local interface address (for example a LAN or VPN/tunnel IP). Saving validates that the address is assigned to this host, writes a systemd drop-in at `/etc/systemd/system/dasher-backend.service.d/bind.conf`, restarts the backend through the agent, and health-checks the new bind; on failure the previous drop-in is restored automatically. The drop-in persists across reboot and package upgrades.
+
+Terminal equivalent and recovery, if the web UI becomes unreachable after a change:
+
+```bash
+sudo dasher-admin bind-address            # show effective listen address
+sudo dasher-admin bind-address set <ip>   # write drop-in and restart backend
+sudo dasher-admin bind-address reset      # remove drop-in, back to 0.0.0.0 default
+```
+
+## 12. Troubleshooting
 
 | Symptom | Check |
 |---|---|
@@ -256,7 +268,7 @@ Logs:
 
 ---
 
-## 12. Environment variable reference
+## 13. Environment variable reference
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -274,7 +286,7 @@ Logs:
 
 ---
 
-## 13. What is not production-ready yet
+## 14. What is not production-ready yet
 
 - M12 Debian packaging is implemented; build it with `make deb` and install in a disposable VM. VM lifecycle verification is still outstanding.
 - Backend binds localhost only; use a reverse proxy with HTTPS for remote access.

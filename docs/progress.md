@@ -348,3 +348,13 @@ Spec: `docs/superpowers/specs/2026-12-09-wirerouter-vps-profile-design.md`. Plan
 - Host/cloud firewall rules for ports 8000 and the WireGuard listen port, off-host backup of `/etc/wireguard` and the database, unattended security updates, tunnel health alerting.
 - Test admin accounts created on the VMs during verification (`vmtest`); rotate/remove them.
 
+## Post-MVP - Backend listen address control (webapp + agent + CLI recovery)
+
+Spec: `docs/superpowers/specs/2026-12-09-backend-bind-address-design.md`. Plan: `docs/superpowers/plans/2026-12-09-backend-bind-address.md`.
+
+- Agent op `system.bind.set`: validates wildcard/loopback/locally-assigned IPs only, writes `/etc/systemd/system/dasher-backend.service.d/bind.conf`, daemon-reloads, restarts the backend on a 1s delayed timer (in-flight response completes first), then health-checks the new bind from the agent and restores the previous drop-in on failure. Persists across reboot and package upgrades.
+- Backend API: `GET /api/v1/system/bind` (Administrator+Operator; effective env host/port plus enumerated interface addresses), `PUT /api/v1/system/bind` (Administrator only, audited `system.bind.update`, `invalid_parameters` maps to 422).
+- Frontend: Administration → Backend Listen Address card (current effective bind, All/Loopback/Specific-interface presets, derived new URL, confirmation warning, terminal recovery hint).
+- Terminal recovery: `dasher-admin bind-address [show|set <host>|reset]` writes/removes the same drop-in directly and restarts the backend, the failsafe if the web UI is ever unreachable after a change.
+- Verification: `make test` 282 OK, `make lint` clean, `make test-frontend` 35 OK, `make build` OK, `make deb-verify` 11 OK. VM proof on Debian 12: loopback set via API (external port 8000 unreachable, loopback `/health` OK), still loopback-only after reboot (drop-in persisted), specific LAN-IP bind via `dasher-admin bind-address set`, and recovery to `0.0.0.0` via `dasher-admin bind-address reset`. Two VM-found fixes landed during verification: the agent health-check window was widened for cold backend starts, and `AF_INET`/`AF_INET6` were added to the agent unit `RestrictAddressFamilies` (without them the agent cannot TCP health-check the backend and always rolled the bind back). Same-version reinstalls need `dpkg -i` or `apt-get install --reinstall` (plain `apt install ./pkg.deb` skips an equal version).
+

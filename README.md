@@ -79,25 +79,25 @@ Configuration is read from environment variables where useful — for example `D
 
 ## Using the application
 
-1. **Sign in / bootstrap** — on first access the web UI prompts you to create the first administrator, then log in. Roles: Administrator, Operator, Viewer. With terminal access to the server you can also manage accounts directly (useful when a password is forgotten, since the login page prints this hint): `sudo dasher-admin create-user <username> --role Administrator`, `sudo dasher-admin reset-password <username>` (revokes that user's existing sessions), `sudo dasher-admin list-users`, `sudo dasher-admin set-role <username> <role>`. In a source checkout, run `python scripts/dasher_admin.py <command>` (the DB path comes from `DASHER_DB_PATH`).
+1. **Sign in / bootstrap** — on first access the web UI prompts you to create the first administrator, then log in. Roles: Administrator, Operator, Viewer. With terminal access to the server you can also manage accounts directly (useful when a password is forgotten, since the login page prints this hint): `sudo dasher-admin create-user <username> --role Administrator`, `sudo dasher-admin reset-password <username>` (revokes that user's existing sessions), `sudo dasher-admin list-users`, `sudo dasher-admin set-role <username> <role>`. The same CLI manages the backend listen address (`sudo dasher-admin bind-address`, `... bind-address set <ip>`, `... bind-address reset`) as a terminal recovery path for the webapp setting below. In a source checkout, run `python scripts/dasher_admin.py <command>` (the DB path comes from `DASHER_DB_PATH`).
 2. **Dashboard** — live resource charts and service state; the data comes from `/proc`, `/sys`, `iproute2` and systemd.
 3. **DHCP** — view detected backend, list subnets, calculate a subnet (network, netmask, gateway, suggested pool), preview a change, then apply it. Reservations and leases are available. Both Kea families are supported.
 4. **DNS** — list zones and records, preview a record change (serial is bumped automatically), then apply. Reverse zones can be derived from a network.
 5. **Operations** — review recorded transaction states (including rollbacks); roll back by backup ID when needed.
 6. **WireRouter** — create a WireGuard interface with routing enabled and Start on boot, set the server endpoint and client DNS under Full Tunnel, then create a client profile (full or split tunnel) and download its `.conf` once. Forwarding, NAT, managed routes, and BIND9 forwarders (Private DNS page) are applied by the agent and survive reboot via `wg-quick@` hooks. Multi-core failover stays status-only.
 7. **Login History** (Administrator + Operator) — authentication sessions with created/expires timestamps and revocation.
-8. **Administration** (Administrator only) — manage users, sessions and scoped API tokens, change your password, inspect paginated audit logs, and edit non-secret settings.
+8. **Administration** (Administrator only) — manage users, sessions and scoped API tokens, change your password, inspect paginated audit logs, edit non-secret settings, and change the backend listen address (all interfaces, loopback only, or a specific interface IP; applies immediately through the agent and persists across reboot via a systemd drop-in).
 
 A typical safe change flow is: `POST /api/v1/dhcp/preview` → review the diff/candidate → `POST /api/v1/dhcp/apply` with the returned `candidate_id`. The same pattern applies to DNS via `/dns/zones/{zone}/records` and `/dns/apply`.
 
 ## Quality checks
 
 ```bash
-make test              # all 273 tests (unit + integration + security + packaging)
+make test              # all 282 tests (unit + integration + security + packaging)
 make test-unit
 make test-integration
 make test-security
-make test-frontend     # Vitest: CSRF header and safe rendering (33)
+make test-frontend     # Vitest: CSRF header and safe rendering (35)
 make lint              # ruff
 make build             # frontend type-check + production build
 make deb               # build the Debian package (dist-deb/)
