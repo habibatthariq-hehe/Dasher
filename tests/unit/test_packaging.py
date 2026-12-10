@@ -63,6 +63,7 @@ class PackagingTest(unittest.TestCase):
         self.assertNotIn("ProtectKernelTunables=true", agent)
         self.assertIn("-/etc/sysctl.d", agent)
         self.assertIn("-/etc/systemd/system", agent)
+        self.assertIn("Environment=DASHER_BIND_PORT=8000", agent)
 
     def test_agent_runtime_directory_recreated_on_boot(self):
         # /run is tmpfs: postinst-created /run/dasher-manager vanishes on reboot,

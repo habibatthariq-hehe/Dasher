@@ -16,6 +16,7 @@ Environment=DASHER_AGENT_BACKUPS=/var/lib/dasher-manager/backups
 Environment=DASHER_AGENT_LOG=/var/log/dasher-manager/agent.log
 Environment=DASHER_BACKEND_UID=dasher
 Environment=DASHER_BACKEND_GID=dasher
+Environment=DASHER_BIND_PORT=8000
 ExecStart=/usr/lib/dasher-manager/venv/bin/python -m backend.app.agent.main
 RuntimeDirectory=dasher-manager
 Restart=on-failure

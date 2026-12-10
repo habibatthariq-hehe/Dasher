@@ -12,6 +12,7 @@ class AgentError(Exception):
 
 ALLOWED_OPERATIONS = frozenset({
     "system.ping",
+    "system.bind.set",
     "system.status",
     "config.list",
     "config.stage",

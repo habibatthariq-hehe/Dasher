@@ -7,7 +7,7 @@ from ..ipc.operations.adapters.dns.bind9 import BIND9DNSServiceAdapter
 from ..ipc.operations.adapters.isc import ISCDHCPServiceAdapter
 from ..ipc.operations.systemd.service import SystemdServiceAdapter
 from ..ipc.protocol import AgentRequest
-from . import bind9, isc, kea, transaction, wireguard, wirerouter_crud
+from . import bind9, isc, kea, system_bind, transaction, wireguard, wirerouter_crud
 from .health import service_health
 
 ADAPTERS = {
@@ -118,6 +118,8 @@ def dispatch(settings: AgentSettings, request: AgentRequest) -> dict[str, object
         return wirerouter_crud.peer_delete(settings, parameters)
     if operation == "wirerouter.client_profile.create":
         return wirerouter_crud.client_profile_create(settings, parameters)
+    if operation == "system.bind.set":
+        return system_bind.set_bind(settings, parameters)
     if operation == "systemd.status":
         executable = shutil.which("systemctl")
         if executable is None:
