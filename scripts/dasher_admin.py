@@ -43,11 +43,10 @@ def _bootstrap_paths() -> None:
     # Re-exec once with the venv interpreter when the installed layout exists.
     venv_python = Path("/usr/lib/dasher-manager/venv/bin/python")
     if venv_python.is_file() and not os.getenv("_DASHER_ADMIN_VENV"):
-        try:
-            same = venv_python.resolve() == Path(sys.executable).resolve()
-        except OSError:
-            same = False
-        if not same:
+        # Compare prefixes, not resolved executables: the venv python is a
+        # symlink to the system python, so resolve() would wrongly match
+        # while sys.path still lacks the venv site-packages.
+        if Path(sys.prefix).resolve() != venv_python.parent.parent.resolve():
             env = {**os.environ, "_DASHER_ADMIN_VENV": "1"}
             os.execve(venv_python, [str(venv_python), str(Path(__file__).resolve()), *sys.argv[1:]], env)
 
