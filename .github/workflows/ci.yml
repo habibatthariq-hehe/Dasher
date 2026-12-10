@@ -21,11 +21,13 @@ jobs:
       - name: Lint
         run: python -m ruff check backend tests
       - name: Unit tests
-        run: make test-unit
+        run: python -m coverage run -m unittest discover -s tests/unit -t .
       - name: Integration tests
-        run: make test-integration
+        run: python -m coverage run --append -m unittest discover -s tests/integration -t .
       - name: Security tests
-        run: make test-security
+        run: python -m coverage run --append -m unittest discover -s tests/security -t .
+      - name: Coverage gate
+        run: python -m coverage report
 
   frontend:
     runs-on: ubuntu-latest
