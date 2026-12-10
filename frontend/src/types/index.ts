@@ -517,6 +517,15 @@ export interface BackendBind {
   }>;
 }
 
+export interface WireRouterBackup {
+  id: string;
+  created_at: string | null;
+  action: string;
+  interface: string;
+  resource: string;
+  boot_persistent?: boolean | null;
+}
+
 export interface WireRouterSettings {
   endpoint: string | null;
   dns_primary: string | null;

@@ -118,6 +118,10 @@ def dispatch(settings: AgentSettings, request: AgentRequest) -> dict[str, object
         return wirerouter_crud.peer_delete(settings, parameters)
     if operation == "wirerouter.client_profile.create":
         return wirerouter_crud.client_profile_create(settings, parameters)
+    if operation == "wirerouter.rollback.list":
+        return wirerouter_crud.rollback_list(settings)
+    if operation == "wirerouter.rollback.apply":
+        return wirerouter_crud.rollback_apply(settings, parameters)
     if operation == "system.bind.set":
         return system_bind.set_bind(settings, parameters)
     if operation == "systemd.status":

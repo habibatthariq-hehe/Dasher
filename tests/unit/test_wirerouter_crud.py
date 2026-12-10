@@ -716,6 +716,23 @@ class WireRouterApiCrudTest(unittest.TestCase):
         got = self.client.get("/api/v1/wirerouter/settings").json()
         self.assertEqual(got["dns_forwarders"], ["1.1.1.1"])
 
+    def test_backups_list_and_rollback(self):
+        import backend.app.api.v1.wirerouter as wr
+
+        entry = {"id": "20260101T000000-wg0-abcd1234", "created_at": "2026-01-01T00:00:00+00:00",
+                 "action": "interface.update", "interface": "wg0", "resource": "wg0"}
+        with _patch.object(wr, "call_agent", return_value={"backups": [entry]}) as m:
+            r = self.client.get("/api/v1/wirerouter/backups")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["backups"][0]["id"], entry["id"])
+        self.assertEqual(m.call_args.args[0], "wirerouter.rollback.list")
+
+        with _patch.object(wr, "call_agent", return_value={"backup_id": entry["id"], "interface_id": "wg0", "rolled_back": True}) as m:
+            r = self.client.post(f"/api/v1/wirerouter/backups/{entry['id']}/rollback", headers=self._hdr())
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(m.call_args.args[0], "wirerouter.rollback.apply")
+        self.assertEqual(m.call_args.args[1], {"backup_id": entry["id"]})
+
     def test_readonly_gets_still_work(self):
         import backend.app.api.v1.wirerouter as wr
         with _patch.object(wr, "call_agent", return_value=_snapshot_result(
@@ -1121,3 +1138,56 @@ class InterfaceLifecycleTest(unittest.TestCase):
             self.assertTrue(res["deleted"])
             self.assertFalse((Path(settings.wireguard_dir) / "wg0.conf").exists())
             self.assertFalse((Path(settings.wireguard_dir) / "wg0.dasher.json").exists())
+
+
+class RetainedRollbackTest(unittest.TestCase):
+    def _settings_with_backups(self, d):
+        settings = _lifecycle_settings(d)
+        settings.backup_dir = str(Path(d) / "backups")
+        return settings
+
+    def test_update_retains_backup_and_rollback_restores_listen_port(self):
+        from backend.app.agent.operations.wirerouter_crud import rollback_apply, rollback_list
+
+        with tempfile.TemporaryDirectory() as d:
+            settings = self._settings_with_backups(d)
+            Path(settings.wireguard_dir).mkdir(parents=True)
+            conf = Path(settings.wireguard_dir) / "wg0.conf"
+            conf.write_text("[Interface]\nPrivateKey = " + KEY_A + "\nListenPort = 51820\nAddress = 10.8.0.1/24\n")
+            with patch.object(wireguard, "_run", side_effect=_lifecycle_run_factory()):
+                interface_update(settings, {"interface_id": "wg0", "listen_port": 51821})
+                self.assertIn("ListenPort = 51821", conf.read_text())
+                listed = rollback_list(settings)
+                self.assertEqual(len(listed["backups"]), 1)
+                entry = listed["backups"][0]
+                self.assertEqual(entry["interface"], "wg0")
+                self.assertEqual(entry["action"], "interface.update")
+                self.assertNotIn("sidecar", entry)
+                self.assertNotIn(KEY_A, json.dumps(listed))
+                rollback_apply(settings, {"backup_id": entry["id"]})
+            self.assertIn("ListenPort = 51820", conf.read_text())
+
+    def test_rollback_unknown_and_traversal_rejected(self):
+        from backend.app.agent.operations.wirerouter_crud import rollback_apply
+
+        with tempfile.TemporaryDirectory() as d:
+            settings = self._settings_with_backups(d)
+            with self.assertRaises(ValueError):
+                rollback_apply(settings, {"backup_id": "../Dasher.db"})
+            with self.assertRaises(AgentError) as cm:
+                rollback_apply(settings, {"backup_id": "20260101T000000000000Z-wg0-deadbeef"})
+            self.assertEqual(cm.exception.code, "not_found")
+
+    def test_delete_rollback_recreates_interface(self):
+        from backend.app.agent.operations.wirerouter_crud import rollback_apply, rollback_list
+
+        with tempfile.TemporaryDirectory() as d:
+            settings = self._settings_with_backups(d)
+            Path(settings.wireguard_dir).mkdir(parents=True)
+            with patch.object(wireguard, "_run", side_effect=_lifecycle_run_factory()):
+                interface_create(settings, {"name": "wg0", "address": "10.8.0.1/24", "boot_persistent": False})
+                interface_delete(settings, {"interface_id": "wg0"})
+                self.assertFalse((Path(settings.wireguard_dir) / "wg0.conf").exists())
+                entry = rollback_list(settings)["backups"][0]
+                rollback_apply(settings, {"backup_id": entry["id"]})
+            self.assertTrue((Path(settings.wireguard_dir) / "wg0.conf").exists())

@@ -69,6 +69,8 @@ ALLOWED_OPERATIONS = frozenset({
     "wirerouter.peer.update",
     "wirerouter.peer.delete",
     "wirerouter.client_profile.create",
+    "wirerouter.rollback.list",
+    "wirerouter.rollback.apply",
 })
 
 

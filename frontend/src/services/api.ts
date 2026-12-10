@@ -47,6 +47,7 @@ import type {
   WireRouterClientProfileResult,
   WireRouterInterfaceCreate,
   WireRouterInterfaceUpdate,
+  WireRouterBackup,
   WireRouterSettings,
   WireRouterSettingsUpdate,
   WireRouterPeerCreate,
@@ -312,6 +313,11 @@ export const api = {
       { method: 'DELETE' },
     ),
 
+  wirerouterBackups: () => request<{ backups: WireRouterBackup[] }>('/wirerouter/backups'),
+  rollbackWireRouterBackup: (backupId: string) =>
+    request<{ backup_id: string; interface_id: string; rolled_back: boolean }>(`/wirerouter/backups/${encodeURIComponent(backupId)}/rollback`, {
+      method: 'POST',
+    }),
   wirerouterAudit: (limit = 50, offset = 0, action = '') =>
     request<{ total: number; limit: number; offset: number; logs: AuditLogRecord[] }>(
       `/wirerouter/audit?limit=${limit}&offset=${offset}${action ? `&action=${encodeURIComponent(action)}` : ''}`,

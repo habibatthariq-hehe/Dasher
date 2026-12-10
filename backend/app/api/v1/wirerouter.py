@@ -430,3 +430,25 @@ async def create_client_profile(
         "wirerouter.client_profile.create", resource,
     )
     return JSONResponse(status_code=_CREATE_STATUS, content=result, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/backups")
+async def list_backups(user: User = Depends(_ADMIN_OP)):
+    try:
+        return await asyncio.to_thread(call_agent, "wirerouter.rollback.list", {}, 15)
+    except AgentError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+
+@router.post("/backups/{backup_id}/rollback")
+async def rollback_backup(
+    backup_id: str,
+    request: Request,
+    db: ORMSession = Depends(get_db),
+    user: User = Depends(_ADMIN_OP),
+):
+    resource = f"{_core()}:backup:{backup_id}"
+    return await _agent_mutation(
+        "wirerouter.rollback.apply", {"backup_id": backup_id}, user, request, db,
+        "wirerouter.backup.rollback", resource,
+    )
