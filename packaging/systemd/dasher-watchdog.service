@@ -10,7 +10,7 @@ Group=root
 WorkingDirectory=/usr/lib/dasher-manager
 Environment=PYTHONUNBUFFERED=1
 Environment=DASHER_WATCHDOG_LOG=/var/log/dasher-manager/watchdog.log
-ExecStart=/usr/lib/dasher-manager/venv/bin/python -m backend.app.agent.watchdog
+ExecStart=/usr/lib/dasher-manager/venv/bin/python -m backend.app.agent.operations.watchdog
 
 NoNewPrivileges=true
 ProtectSystem=strict

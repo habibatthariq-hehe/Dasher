@@ -74,6 +74,10 @@ class PackagingTest(unittest.TestCase):
         agent = (ROOT / "packaging" / "systemd" / "dasher-agent.service").read_text()
         self.assertIn("RuntimeDirectory=dasher-manager", agent)
 
+    def test_watchdog_service_module_path(self):
+        svc = (ROOT / "packaging" / "systemd" / "dasher-watchdog.service").read_text()
+        self.assertIn("-m backend.app.agent.operations.watchdog", svc)
+
     def test_proxy_examples_present(self):
         nginx = (ROOT / "packaging" / "proxy" / "nginx-dasher.conf").read_text()
         self.assertIn("proxy_pass http://127.0.0.1:8000;", nginx)
