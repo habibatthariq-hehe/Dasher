@@ -3,7 +3,7 @@
 **Project:** Dasher Manager (open-source Linux server administration platform)  
 **Repo:** `/home/yusuf/Projects/Dasher`  
 **Git branch:** `master`  
-**Last updated:** WireRouter backend read-only slice (`9243ee6`); **WireGuard-native basic CRUD (Approach A: interfaces + peers) implemented**; review fix pass + deferred-minors pass; **merged `wirerouter-crud` into `master` (`4e02809`); pushed `origin/wirerouter-crud`**; `make test` **203 OK**; `ruff` clean; `make test-frontend` **28**; `make build`; `make deb-verify` **7**. Spec `docs/superpowers/specs/2026-12-05-wirerouter-crud-design.md`, plan `docs/superpowers/plans/2026-12-05-wirerouter-crud.md`. Prior `cea0607`,`6a1ad25`,`ac9e1ba`,`9243ee6`.  
+**Last updated:** 2026-12-10. WireRouter **single-VPS routing profile implemented and VM-verified** (boot persistence, forwarding/NAT, managed routes, full/split client profiles, Private DNS + BIND9 forwarders; spec `docs/superpowers/specs/2026-12-09-wirerouter-vps-profile-design.md`), **backend listen-address control** (webapp presets + agent apply-now + reboot persistence + `dasher-admin bind-address` recovery; spec `docs/superpowers/specs/2026-12-09-backend-bind-address-design.md`), **`dasher-admin` terminal user CLI**, DHCP suggested-pool fix, agent `RuntimeDirectory` reboot fix, and `react-router-dom` 7.18.7 security upgrade. `make test` **287 OK**; `ruff` clean; `make test-frontend` **36**; `make build`; `make deb-verify` **11**. Installed and reboot-verified on Debian 12 and 13 VMs; `master` pushed and in sync. This log below is chronological; counts in older sections are as-was at their dates.
 
 ## Session summary
 
@@ -56,6 +56,11 @@ Every milestone (M1–M12) was inspected, debugged, fixed and verified in the or
 | Login History page (Administrator + Operator) | Done |
 | System Health dashboard card | Done |
 | Antislop design system applied to all frontend pages | Done |
+| DHCP suggested-pool fix + agent `RuntimeDirectory` reboot fix | Done |
+| `dasher-admin` terminal CLI (users + bind recovery) | Done |
+| WireRouter single-VPS routing profile (forwarding/NAT/routes/profiles/Private DNS) | Done, VM-verified incl. reboot |
+| Backend listen-address control (webapp + agent + drop-in persistence) | Done, VM-verified incl. reboot |
+| `react-router-dom` 7.18.7 security upgrade (Dependabot advisories resolved) | Done |
 
 ## Changes made (by milestone)
 
@@ -229,13 +234,13 @@ Every milestone (M1–M12) was inspected, debugged, fixed and verified in the or
 ## Verification baseline (final)
 
 ```bash
-make test         # 216 tests pass (unit + integration + security + packaging)
+make test         # 287 tests pass (unit + integration + security + packaging)
 make test-unit    # passes even without frontend/dist
-make test-frontend # 11 Vitest tests (CSRF headers, safe rendering)
+make test-frontend # 36 Vitest tests (CSRF headers, safe rendering, WireRouter/bind UI)
 make lint         # ruff clean
 make build        # frontend type-check + Vite build
 make deb          # stages complete package tree (dpkg-deb builds .deb on Debian)
-make deb-verify   # 6 packaging tests
+make deb-verify   # 11 packaging tests
 make migrate      # Alembic upgrade/downgrade verified
 ```
 

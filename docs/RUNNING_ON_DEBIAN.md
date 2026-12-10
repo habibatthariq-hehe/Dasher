@@ -11,6 +11,8 @@ Step-by-step guide to install, verify, and run Dasher Manager on a fresh Debian 
 ```bash
 sudo apt update
 sudo apt install -y python3 python3-venv python3-pip nodejs npm git make curl
+# For WireRouter routing features (the .deb declares these as dependencies):
+sudo apt install -y wireguard-tools iproute2 nftables procps
 ```
 
 Check versions:
@@ -59,7 +61,7 @@ This runs `alembic upgrade head` and creates `Dasher.db` in the repo root (table
 ## 4. Verify the installation
 
 ```bash
-make test           # 123 tests: unit + integration + security + packaging
+make test           # 287 tests: unit + integration + security + packaging
 make lint           # ruff check backend tests
 make build          # frontend type-check + production build
 ```
@@ -288,7 +290,7 @@ Logs:
 
 ## 14. What is not production-ready yet
 
-- M12 Debian packaging is implemented; build it with `make deb` and install in a disposable VM. VM lifecycle verification is still outstanding.
-- Backend binds localhost only; use a reverse proxy with HTTPS for remote access.
-- No multi-server support; single-server only.
-- Run on a disposable machine until you've validated the adapter workflows you intend to use.
+- M12 Debian packaging is implemented and repeatedly installed/upgraded/reboot-verified on Debian 12/13 VMs; remove/purge lifecycle on the current build should be re-verified before production use.
+- Backend binds `0.0.0.0:8000` (plain HTTP) by default. For any exposure beyond a trusted LAN/VPN, set the listen address to loopback or a VPN interface (Administration → Backend Listen Address, or `dasher-admin bind-address set <ip>`) and put an HTTPS reverse proxy in front. Trusted-proxy header handling (honoring forwarded headers only from listed proxies) is not implemented yet, so the backend port must not be reachable directly from untrusted networks.
+- No multi-server support; single-server only. WireRouter multi-core failover is status-only.
+- Run on a disposable machine until you've validated the adapter workflows you intend to use, and supervise the first live DHCP/DNS/WireGuard applies on a new target.

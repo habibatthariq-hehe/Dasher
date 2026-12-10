@@ -3,9 +3,9 @@
 ## Implementation status (current repo, honest)
 
 - **Frontend:** 10 `WireRouter*` pages + `WireRouter` components + `api` + `types`; role Admin+Operator. 
-- **Backend:** read-only `wirerouter.snapshot` + 13 reads; **basic WireGuard-native CRUD** interfaces+peers (`POST`/`PATCH`/`PUT`/`DELETE`, Admin+Operator, CSRF, `wirerouter.*`, no secrets, rollback, 422/404/409/502). 
-- **Implemented in frontend:** Interfaces + Tunnels/Peers **Create/Edit/Delete/Save**. 
-- **Not implemented** (rendered honestly, don't invent APIs): Full Tunnel/split/kill-switch, Private DNS, Multi-Core/Failover, route/core/tunnel CRUD, commit-confirm/diff/rollback, Live Monitor. **Real changes require root agent + `wg`/`wg-quick` + `CAP_NET_ADMIN` + `/etc/wireguard`.** Verified Debian13 e2e. 
+- **Backend:** snapshot (live + on-disk union) + reads; WireGuard-native CRUD interfaces+peers plus **single-VPS routing profile**: `wg-quick@` boot persistence, start/stop, opt-in forwarding/NAT with forward isolation, managed routes, full/split client profiles (one-time download), Private DNS settings + BIND9 forwarders (Admin+Operator, CSRF, `wirerouter.*` audit, server secrets never returned, rollback, 422/404/409/502). Spec: `docs/superpowers/specs/2026-12-09-wirerouter-vps-profile-design.md`.
+- **Implemented in frontend:** Interfaces CRUD + start/stop + routing/boot toggles; Tunnels/Peers CRUD; Full Tunnel endpoint/DNS settings and client profile creation/download; Routing managed-route add/delete; Private DNS settings + forwarders.
+- **Not implemented** (rendered honestly, don't invent APIs): Multi-Core/Failover beyond single-core status, core/tunnel CRUD, commit-confirm, Live Monitor. **Real changes require root agent + `wg`/`wg-quick` + `CAP_NET_ADMIN` + `/etc/wireguard` (+ `nftables`/`sysctl` for routing).** Verified Debian 12/13 VM e2e including reboot persistence.
 
 ## Role
 

@@ -139,7 +139,7 @@ Adapter contract (abstract class `ServiceAdapter`): `detect`, `get_status`, `get
 - Multi-Core & Failover: core membership, primary/secondary roles, core health, inter-core connectivity, failover policy, route preference, recovery policy, failover event history.
 - Configuration History & Audit Log: revision list, configuration diff, operator, timestamp, apply result, rollback action, audit events. Secrets always redacted.
 - Critical configuration workflow: Edit → Validate → Preview → Backup → Apply → Verify → Confirm or Rollback. Reusable UI components for validation results, preview, diff, apply progress, verification results, commit-confirm countdown, rollback confirmation.
-- Backend API: read-only slice implemented (`GET /wirerouter/*`, `wirerouter.snapshot`; no private keys). **Basic WireGuard-native CRUD (interfaces + peers) implemented** (Admin+Operator; safe apply + backup + rollback; no private/preshared keys; `wirerouter.*` history; `POST`/`PATCH`/`PUT`/`DELETE /wirerouter/interfaces|peers`): `docs/superpowers/specs/2026-12-05-wirerouter-crud-design.md`, `docs/superpowers/plans/2026-12-05-wirerouter-crud.md`. Full tunnel/private DNS/failover/route/core CRUD not implemented.
+- Backend API: read-only snapshot plus WireGuard-native CRUD (interfaces + peers) and the **single-VPS routing profile implemented and VM-verified**: boot persistence (`wg-quick@`), start/stop, opt-in forwarding/NAT with server-side forward isolation, managed routes, full/split tunnel client profiles (one-time download), Private DNS settings with BIND9 forwarders (Admin+Operator; safe apply + backup + rollback; server private keys never leave the agent; `wirerouter.*` audit/history; `POST`/`PATCH`/`PUT`/`DELETE /wirerouter/interfaces|peers`, `POST /wirerouter/client-profiles`, `GET/PATCH /wirerouter/settings`): `docs/superpowers/specs/2026-12-05-wirerouter-crud-design.md`, `docs/superpowers/specs/2026-12-09-wirerouter-vps-profile-design.md`, `docs/superpowers/plans/2026-12-09-wirerouter-vps-profile.md`. Multi-core failover remains status-only (single-server architecture).
 
 ## 7. Configuration Transaction Engine
 ```
@@ -229,7 +229,7 @@ Both must support predictable startup, shutdown, failure reporting.
 | M11 | Integration and security tests (94 tests) | Done |
 | M12 | Debian packaging | Done |
 
-**Progress note:** M1–M12 are implemented and verified. `make test` runs 123 tests (plus 8 Vitest frontend tests via `make test-frontend`), `make lint` is clean, `make build` and `make deb` succeed. See [progress.md](progress.md) for the full change log and [REMAINING_WORK_PLAN.md](REMAINING_WORK_PLAN.md) for the M12 scope and post-MVP improvement backlog.
+**Progress note:** M1–M12 are implemented and verified, plus post-MVP hardening, the WireRouter single-VPS routing profile, the `dasher-admin` terminal CLI, and webapp-controlled backend listen addressing. `make test` runs 287 tests (plus 36 Vitest frontend tests via `make test-frontend`), `make lint` is clean, `make build` and `make deb` succeed. See [progress.md](progress.md) for the full change log and [REMAINING_WORK_PLAN.md](REMAINING_WORK_PLAN.md) for remaining work.
 
 ## 17. Architectural Constraints (repeated)
 1. No direct root execution from FastAPI.
