@@ -7,7 +7,11 @@ follow-up. Re-run the commands below after significant changes.
 **Scope:** `backend/app` and `scripts` (9,010 lines), runtime and dev Python requirements,
 frontend production dependencies.
 
-## Tools and results (2026-12-10)
+## Tools and results
+
+Latest re-run (2026-12-11, after the constant-time token fix): bandit exits 0 against
+`bandit-baseline.json` (0 High, the same 11 Medium, 58 Low); pip-audit (runtime and dev) and
+npm audit report no known vulnerabilities.
 
 | Tool | Command | Result |
 |---|---|---|
@@ -69,5 +73,7 @@ documented project principle. Broad excepts are used only for non-fatal cleanup 
   CI runs `bandit -r backend/app scripts -ll -b bandit-baseline.json`; the baseline holds the 11
   triaged findings above, and a new Medium/High finding fails the job.
 - [ ] Rotate the live VM test credentials (`vmtest` accounts, shared sudo password, metrics token).
-- [ ] Re-run the scan after the next feature round and update this file (and the baseline if the
-  triage changes).
+  Done 2026-12-11: no `vmtest` accounts exist on the VMs; the shared sudo password was rotated on
+  Debian 12/13 and Ubuntu 26.04. The metrics token rotates with the backend environment if enabled.
+- [x] Re-run the scan after the next feature round and update this file (and the baseline if the
+  triage changes). Re-run 2026-12-11 after the constant-time token fix: no new findings.
