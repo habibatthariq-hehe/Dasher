@@ -61,7 +61,8 @@ async def metrics(request: Request):
         return JSONResponse(status_code=404, content={"detail": "Not found"})
     # optional token gate for LAN/VPN; no fabricated auth
     expected = os.getenv("DASHER_METRICS_TOKEN")
-    if expected and request.headers.get("authorization", "").removeprefix("Bearer ").strip() != expected:
+    supplied = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+    if expected and not secrets.compare_digest(supplied, expected):
         return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
     cpu = await monitoring.get_cpu()
     memory = monitoring.get_memory()

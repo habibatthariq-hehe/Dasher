@@ -165,5 +165,6 @@ def adoption_token(action: str, target: str) -> str:
 
 
 def verify_adoption(action: str, target: str, token: str) -> None:
-    if not token or token != adoption_token(action, target):
+    import hmac
+    if not token or not hmac.compare_digest(token, adoption_token(action, target)):
         raise ValueError("invalid adoption token; explicit confirmation required")

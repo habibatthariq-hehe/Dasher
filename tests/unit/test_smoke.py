@@ -79,6 +79,23 @@ class BackendSmokeTest(unittest.TestCase):
         self.assertEqual(logs.json()["limit"], 1)
         self.assertLessEqual(len(logs.json()["logs"]), 1)
 
+    def test_metrics_token_gate(self):
+        previous = os.environ.get("DASHER_METRICS_TOKEN")
+        os.environ["DASHER_METRICS_TOKEN"] = "s3cret-metrics-token"
+        try:
+            self.assertEqual(self.client.get("/metrics").status_code, 401)
+            self.assertEqual(
+                self.client.get("/metrics", headers={"Authorization": "Bearer wrong"}).status_code, 401
+            )
+            allowed = self.client.get("/metrics", headers={"Authorization": "Bearer s3cret-metrics-token"})
+            self.assertEqual(allowed.status_code, 200)
+            self.assertIn("dasher_cpu_percent", allowed.text)
+        finally:
+            if previous is None:
+                del os.environ["DASHER_METRICS_TOKEN"]
+            else:
+                os.environ["DASHER_METRICS_TOKEN"] = previous
+
     def test_frontend_spa_fallback(self):
         with tempfile.TemporaryDirectory() as base:
             Path(base, "index.html").write_text("<html>dasher</html>", encoding="utf-8")
