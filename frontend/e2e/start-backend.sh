@@ -9,11 +9,21 @@ export DASHER_DB_PATH="$DATA/e2e.db"
 export DASHER_FRONTEND_DIR="$ROOT/frontend/dist"
 export DASHER_ENABLE_DOCS=false
 
+# Prefer an explicit interpreter, then the project venv, then the system python.
+if [ -n "${DASHER_PYTHON:-}" ]; then
+  PYTHON="$DASHER_PYTHON"
+elif [ -x "$ROOT/.venv/bin/python" ]; then
+  PYTHON="$ROOT/.venv/bin/python"
+elif command -v python3 >/dev/null 2>&1; then
+  PYTHON="$(command -v python3)"
+else
+  echo "error: no python interpreter found (set DASHER_PYTHON)" >&2
+  exit 127
+fi
+
 cd "$ROOT"
 # Bootstrap the first administrator so the smoke test can sign in.
-"$ROOT/.venv/bin/python" - <<'PY'
-import os
-
+"$PYTHON" - <<'PY'
 from backend.app.core.database import SessionLocal, init_database
 from backend.app.security import create_user
 
@@ -25,4 +35,4 @@ finally:
     db.close()
 PY
 
-exec "$ROOT/.venv/bin/python" -m uvicorn backend.app.main:app --host 127.0.0.1 --port "$PORT"
+exec "$PYTHON" -m uvicorn backend.app.main:app --host 127.0.0.1 --port "$PORT"
