@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, String
+from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, Integer, String
 
 from ..core.database import Base
 from ..core.sqltypes import Uuid
@@ -106,9 +106,27 @@ class SettingsRecord(Base):
     updated_at = Column(DateTime, default=_now)
 
 
+class Server(Base):
+    __tablename__ = "servers"
+
+    id = Column(Uuid, primary_key=True, default=_id)
+    name = Column(String, unique=True, nullable=False)
+    host = Column(String, nullable=False, default="localhost")
+    ssh_user = Column(String, nullable=False, default="dasher")
+    ssh_port = Column(Integer, nullable=False, default=22)
+    agent_socket = Column(String, nullable=False, default="/run/Dasher-manager/agent.sock")
+    known_hosts = Column(String, nullable=True)
+    host_key_fingerprint = Column(String, nullable=True)
+    enabled = Column(Boolean, default=True, nullable=False)
+    is_local = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime, default=_now)
+    last_seen_at = Column(DateTime, nullable=True)
+    last_error = Column(String, nullable=True)
+
+
 Settings = SettingsRecord
 
 __all__ = [
     "User", "Session", "ApiToken", "ServiceInstance", "ConfigBackup", "Operation",
-    "AuditLog", "SettingsRecord", "Settings",
+    "AuditLog", "SettingsRecord", "Settings", "Server",
 ]

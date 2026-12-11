@@ -1,6 +1,7 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { Button } from '../components/Ui';
+import ServerSwitcher from '../components/ServerSwitcher';
 
 type NavItem = { to?: string; label: string; roles?: string[]; section?: boolean };
 
@@ -12,6 +13,7 @@ const navigation: Array<NavItem> = [
   { to: '/dns', label: 'DNS' },
   { to: '/operations', label: 'Operations' },
   { to: '/administration', label: 'Administration', roles: ['Administrator'] },
+  { to: '/servers', label: 'Servers', roles: ['Administrator'] },
   { to: '/sessions', label: 'Login History', roles: ['Administrator', 'Operator'] },
   { section: true, label: 'WireRouter' },
   { to: '/wirerouter/dashboard', label: 'Overview', roles: ['Administrator', 'Operator'] },
@@ -39,6 +41,7 @@ export default function PageLayout() {
     <div className="min-h-screen lg:flex">
       <aside className="border-r border-slate-800 bg-slate-900 p-4 lg:w-64 lg:border-r lg:p-6">
         <div className="mb-8 text-lg font-semibold tracking-tight text-white">Dasher Manager</div>
+        <ServerSwitcher />
         <nav className="flex flex-col gap-1">
           {navigation.map((item) => {
             if (item.section) {

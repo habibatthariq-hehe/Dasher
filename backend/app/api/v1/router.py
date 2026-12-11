@@ -55,10 +55,12 @@ from ...security import (
 )
 from ...services import monitoring
 from ...services.agent_client import AgentError, call_agent
+from .servers import router as servers_router
 from .wirerouter import router as wirerouter_router
 
 router = APIRouter()
 router.include_router(wirerouter_router)
+router.include_router(servers_router)
 
 
 def _user_out(user: User) -> dict:
@@ -463,12 +465,30 @@ async def resolvers(user: User = Depends(get_current_user)):
 
 
 async def _agent_call(operation: str, parameters: dict, user: User, request: Request, db: ORMSession, action: str) -> dict:
+    from ...services import circuit_breaker, server_context
+
+    server = server_context.resolve(db, request)
+    token = server_context.set_active(server)
+    resource = server_context.audit_resource(action)
     try:
-        result = await asyncio.to_thread(call_agent, operation, parameters)
-    except AgentError as exc:
-        record_audit(db, action, operation, f"error:{exc.code}", request, user.id)
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
-    record_audit(db, action, operation, "success", request, user.id)
+        if not circuit_breaker.allow(server.id):
+            record_audit(db, action, resource, "error:circuit_open", request, user.id)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"Server '{server.name}' is temporarily unreachable after repeated failures; retry shortly",
+            )
+        target = server.target if not server.is_local else None
+        try:
+            result = await asyncio.to_thread(call_agent, operation, parameters, 5.0, target)
+        except AgentError as exc:
+            if exc.code in circuit_breaker.UNREACHABLE_CODES:
+                circuit_breaker.record_failure(server.id)
+            record_audit(db, action, resource, f"error:{exc.code}", request, user.id)
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        circuit_breaker.record_success(server.id)
+    finally:
+        server_context.reset_active(token)
+    record_audit(db, action, resource, "success", request, user.id)
     return result
 
 

@@ -28,7 +28,7 @@ Recommended tasks after the 0.2.0 release, ordered by priority.
 
 ## Bigger bets (ordered by product value)
 
-1. **Multi-server management** — design the multi-server agent architecture first; failover, topology view and plugin SDK follow from it
+1. **Multi-server management** — v1 implemented: server inventory (SQLite), SSH transport to remote agents with pinned host keys, per-request server routing, server switcher and Servers page. Remaining: periodic per-server health pings and circuit-breaker UI. Failover, topology view and plugin SDK follow from it
 2. **WireRouter multi-core failover** (after the multi-server foundation)
 3. **OIDC/LDAP + TOTP 2FA** for auth
 4. **Notification system** (email/webhook on failed applies, health alerts) + shipped Grafana dashboard for `/metrics`

@@ -17,8 +17,15 @@ MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from .services.server_health import PingWorker
+
     init_database()
-    yield
+    worker = PingWorker()
+    worker.start()
+    try:
+        yield
+    finally:
+        worker.stop()
 
 
 _enable_docs = os.getenv("DASHER_ENABLE_DOCS", "true").lower() == "true"

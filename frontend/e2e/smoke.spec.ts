@@ -10,6 +10,7 @@ const PAGES = [
   { path: '/dns', heading: 'DNS management' },
   { path: '/operations', heading: 'Operations & history' },
   { path: '/administration', heading: 'Administration' },
+  { path: '/servers', heading: 'Servers' },
   { path: '/sessions', heading: 'Login History' },
   { path: '/wirerouter/dashboard', heading: 'WireRouter Overview' },
 ];

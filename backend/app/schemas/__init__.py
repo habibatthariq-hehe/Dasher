@@ -13,6 +13,7 @@ from .auth import (
     UserOut,
 )
 from .dns import Candidate, RecordCreate, RecordUpdate, ZoneApply, ZoneCreate, ZoneUpdate
+from .servers import HostKeyConfirm, ServerCreate, ServerUpdate
 from .subnet import ReservationCreate, SubnetApply, SubnetCalculateParams, SubnetCandidate, SubnetCreate, SubnetUpdate
 from .wirerouter import (
     ClientProfileCreate,
@@ -30,4 +31,5 @@ __all__ = [
     "ZoneCreate", "ZoneUpdate", "RecordCreate", "RecordUpdate", "Candidate", "ZoneApply",
     "WireRouterInterfaceCreate", "WireRouterInterfaceUpdate", "WireRouterPeerCreate", "WireRouterPeerUpdate",
     "WireRouterSettingsUpdate", "ClientProfileCreate", "FirewallRule", "FirewallUpdate",
+    "ServerCreate", "ServerUpdate", "HostKeyConfirm",
 ]

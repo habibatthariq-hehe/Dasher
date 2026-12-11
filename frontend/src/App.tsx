@@ -15,6 +15,7 @@ const NotFoundPage = lazy(() => import('./pages/NotFound'));
 const OperationsPage = lazy(() => import('./pages/Operations'));
 const SessionsPage = lazy(() => import('./pages/Sessions'));
 const SystemPage = lazy(() => import('./pages/System'));
+const ServersPage = lazy(() => import('./pages/Servers'));
 
 // WireRouter pages (lazy-loaded)
 const WireRouterDashboardPage = lazy(() => import('./pages/WireRouterDashboard'));
@@ -58,6 +59,7 @@ export default function App() {
         <Route path="/dns" element={<DnsPage />} />
         <Route path="/operations" element={<OperationsPage />} />
         <Route path="/administration" element={<AdministrationPage />} />
+        <Route path="/servers" element={<ServersPage />} />
         <Route path="/sessions" element={<SessionsPage />} />
         {/* WireRouter routes */}
         <Route path="/wirerouter/dashboard" element={<WireRouterDashboardPage />} />

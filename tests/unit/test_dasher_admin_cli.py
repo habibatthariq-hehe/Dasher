@@ -487,6 +487,33 @@ class TlsCliTest(unittest.TestCase):
         self.assertIn("DASHER_REQUIRE_HTTPS=true", self.https_dropin.read_text())
         self.assertFalse((Path(self.env["DASHER_TLS_DIR"]) / "dasher.crt").exists())
 
+    def test_ssh_key_init_and_show(self):
+        key = Path(self.temporary.name) / "ssh" / "id_ed25519"
+        env = {**os.environ, "DASHER_SSH_KEY": str(key), "DASHER_DB_PATH": str(Path(self.temporary.name) / "k.db")}
+
+        def run(*args):
+            return subprocess.run(
+                [sys.executable, str(CLI), *args], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60
+            )
+
+        before = run("ssh-key", "show")
+        self.assertNotEqual(before.returncode, 0)
+        self.assertIn("ssh-key-init", before.stderr)
+
+        created = run("ssh-key", "init")
+        self.assertEqual(created.returncode, 0, created.stderr)
+        self.assertTrue(key.is_file())
+        self.assertEqual(key.stat().st_mode & 0o777, 0o600)
+
+        again = run("ssh-key", "init")
+        self.assertEqual(again.returncode, 0)
+        self.assertIn("already exists", again.stdout)
+
+        shown = run("ssh-key", "show")
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertIn("ssh-ed25519", shown.stdout)
+        self.assertIn("ssh-copy-id", shown.stdout)
+
     def test_reset_removes_configuration(self):
         self.assertEqual(self.run_cli("tls", "self-signed", "dasher.lan", "--no-restart").returncode, 0)
         reset = self.run_cli("tls", "reset", "--no-restart")

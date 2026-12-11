@@ -33,6 +33,7 @@ import type {
   SessionOut,
   SettingsRecord,
   SubnetCalculation,
+  ServerRecord,
   UptimeMetrics,
   User,
   WireRouterCore,
@@ -59,7 +60,18 @@ import type {
 const API_BASE = '/api/v1';
 const CSRF_COOKIE = 'dasher_csrf';
 const CSRF_HEADER = 'X-CSRF-Token';
+const SERVER_HEADER = 'X-Dasher-Server';
 export const UNAUTHORIZED_EVENT = 'dasher:unauthorized';
+
+let activeServerId: string | null = null;
+
+export function setActiveServer(id: string | null): void {
+  activeServerId = id;
+}
+
+export function getActiveServer(): string | null {
+  return activeServerId;
+}
 
 export class ApiError extends Error {
   status: number;
@@ -90,6 +102,9 @@ async function parseError(response: Response): Promise<string> {
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set('Accept', 'application/json');
+  if (activeServerId) {
+    headers.set(SERVER_HEADER, activeServerId);
+  }
   if (init.body !== undefined) {
     headers.set('Content-Type', 'application/json');
   }
@@ -331,4 +346,25 @@ export const api = {
     request<{ total: number; limit: number; offset: number; logs: AuditLogRecord[] }>(
       `/wirerouter/audit?limit=${limit}&offset=${offset}${action ? `&action=${encodeURIComponent(action)}` : ''}`,
     ),
+
+  servers: () => request<{ servers: ServerRecord[] }>('/servers'),
+  createServer: (data: { name: string; host: string; ssh_user?: string; ssh_port?: number; agent_socket?: string }) =>
+    request<ServerRecord>('/servers', { method: 'POST', body: JSON.stringify(data) }),
+  updateServer: (id: string, data: Partial<{ name: string; host: string; ssh_user: string; ssh_port: number; agent_socket: string; enabled: boolean }>) =>
+    request<ServerRecord>(`/servers/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteServer: (id: string) =>
+    request<{ deleted: boolean; name: string }>(`/servers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  serverHostKey: (id: string) =>
+    request<{ host: string; fingerprint: string; confirmed: boolean }>(`/servers/${encodeURIComponent(id)}/host-key`, {
+      method: 'POST',
+    }),
+  confirmServerHostKey: (id: string, fingerprint: string) =>
+    request<{ confirmed: boolean; fingerprint: string }>(`/servers/${encodeURIComponent(id)}/host-key/confirm`, {
+      method: 'POST',
+      body: JSON.stringify({ fingerprint }),
+    }),
+  testServer: (id: string) =>
+    request<{ reachable: boolean; server: string; agent: Record<string, unknown> }>(`/servers/${encodeURIComponent(id)}/test`, {
+      method: 'POST',
+    }),
 };

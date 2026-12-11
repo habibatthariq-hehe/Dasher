@@ -17,7 +17,7 @@ SUGGESTED_POOL = "192.168.50.10-192.168.50.100"
 
 
 def _fake_agent_factory(calls):
-    def fake(operation, parameters=None):
+    def fake(operation, parameters=None, timeout=5.0, target=None):
         calls.append((operation, dict(parameters or {})))
         if operation in ("dhcp.kea.calculate", "dhcp.isc.calculate"):
             return {"suggested_pool": SUGGESTED_POOL}

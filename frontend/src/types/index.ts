@@ -5,6 +5,22 @@ export interface User {
   is_active: boolean;
 }
 
+export interface ServerRecord {
+  id: string;
+  name: string;
+  host: string;
+  ssh_user: string;
+  ssh_port: number;
+  agent_socket: string;
+  enabled: boolean;
+  is_local: boolean;
+  host_key_confirmed: boolean;
+  host_key_fingerprint: string | null;
+  last_seen_at: string | null;
+  last_error: string | null;
+  circuit: { state: 'closed' | 'open' | 'half-open'; failures: number };
+}
+
 export interface LoginResponse {
   access_token: string;
   token_type: string;

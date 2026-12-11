@@ -26,11 +26,22 @@ AUDIT_PREFIX = "wirerouter."
 _ADMIN_OP = require_roles("Administrator", "Operator")
 
 
-async def _snapshot(user: User = Depends(_ADMIN_OP)) -> dict:
+async def _snapshot(
+    request: Request,
+    db: ORMSession = Depends(get_db),
+    user: User = Depends(_ADMIN_OP),
+) -> dict:
+    from ...services import server_context
+
+    server = server_context.resolve(db, request)
+    token = server_context.set_active(server)
     try:
-        return await asyncio.to_thread(call_agent, "wirerouter.snapshot", timeout=15)
+        target = server.target if not server.is_local else None
+        return await asyncio.to_thread(call_agent, "wirerouter.snapshot", None, 15, target)
     except AgentError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    finally:
+        server_context.reset_active(token)
 
 
 def _find(records: list[dict], field: str, identifier: str) -> dict:
@@ -173,10 +184,23 @@ async def _agent_mutation(
     action: str,
     resource: str,
 ) -> dict:
+    from ...services import circuit_breaker, server_context
+
+    server = server_context.resolve(db, request)
+    token = server_context.set_active(server)
     try:
-        result = await asyncio.to_thread(call_agent, operation, parameters, timeout=15)
+        if not circuit_breaker.allow(server.id):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"Server '{server.name}' is temporarily unreachable after repeated failures; retry shortly",
+            )
+        target = server.target if not server.is_local else None
+        result = await asyncio.to_thread(call_agent, operation, parameters, 15, target)
+        circuit_breaker.record_success(server.id)
     except AgentError as exc:
-        record_audit(db, action, resource, f"error:{exc.code}", request, user.id)
+        if exc.code in circuit_breaker.UNREACHABLE_CODES:
+            circuit_breaker.record_failure(server.id)
+        record_audit(db, action, server_context.audit_resource(resource), f"error:{exc.code}", request, user.id)
         code = exc.code
         if code == "not_found":
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
@@ -185,7 +209,9 @@ async def _agent_mutation(
         if code == "invalid_parameters":
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
-    record_audit(db, action, resource, "success", request, user.id)
+    finally:
+        server_context.reset_active(token)
+    record_audit(db, action, server_context.audit_resource(resource), "success", request, user.id)
     return result
 
 
@@ -433,11 +459,22 @@ async def create_client_profile(
 
 
 @router.get("/backups")
-async def list_backups(user: User = Depends(_ADMIN_OP)):
+async def list_backups(
+    request: Request,
+    db: ORMSession = Depends(get_db),
+    user: User = Depends(_ADMIN_OP),
+):
+    from ...services import server_context
+
+    server = server_context.resolve(db, request)
+    token = server_context.set_active(server)
     try:
-        return await asyncio.to_thread(call_agent, "wirerouter.rollback.list", {}, 15)
+        target = server.target if not server.is_local else None
+        return await asyncio.to_thread(call_agent, "wirerouter.rollback.list", {}, 15, target)
     except AgentError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    finally:
+        server_context.reset_active(token)
 
 
 @router.post("/backups/{backup_id}/rollback")

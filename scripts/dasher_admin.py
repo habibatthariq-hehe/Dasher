@@ -486,6 +486,40 @@ def _cert_subject(cert: Path) -> str:
     return text or "unreadable"
 
 
+def _ssh_key_path() -> Path:
+    return Path(os.getenv("DASHER_SSH_KEY") or "/var/lib/dasher-manager/ssh/id_ed25519")
+
+
+def _cmd_ssh_key(backend, db, args) -> int:
+    key = _ssh_key_path()
+    action = getattr(args, "key_action", None) or "show"
+    if action == "init":
+        if key.exists():
+            print(f"SSH key already exists at {key}; use 'ssh-key-show' to print the public key.")
+            return 0
+        ssh_keygen = shutil.which("ssh-keygen")
+        if ssh_keygen is None:
+            raise ValueError("ssh-keygen is required (install openssh-client)")
+        key.parent.mkdir(parents=True, exist_ok=True)
+        result = subprocess.run(
+            [ssh_keygen, "-t", "ed25519", "-N", "", "-C", "dasher-manager", "-f", str(key)],
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+        if result.returncode != 0:
+            raise ValueError(f"ssh-keygen failed: {(result.stderr or result.stdout).strip()}")
+        key.chmod(0o600)
+        print(f"Created SSH key at {key}.")
+    public = key.with_suffix(key.suffix + ".pub")
+    if not public.is_file():
+        print(f"error: no public key at {public}; run 'dasher-admin ssh-key-init' first", file=sys.stderr)
+        return 2
+    print(public.read_text(encoding="utf-8").strip())
+    print()
+    print("Copy that line into the target server's authorized_keys for the SSH user, e.g.:")
+    print("  ssh-copy-id -i %s <user>@<host>" % public)
+    return 0
+
+
 def _backup_db_path() -> Path:
     return Path(os.getenv("DASHER_DB_PATH") or "Dasher.db")
 
@@ -932,6 +966,12 @@ def build_parser() -> argparse.ArgumentParser:
     tls_reset.add_argument("--no-restart", action="store_true")
     tls.set_defaults(func=_cmd_tls)
 
+    ssh_key = sub.add_parser("ssh-key", help="manage the backend SSH key used to reach remote servers")
+    ssh_key_sub = ssh_key.add_subparsers(dest="key_action")
+    ssh_key_sub.add_parser("init", help="generate the SSH key if it does not exist")
+    ssh_key_sub.add_parser("show", help="print the public key to copy to a server")
+    ssh_key.set_defaults(func=_cmd_ssh_key)
+
     backup = sub.add_parser("backup", help="write a backup archive of the database and WireGuard configuration")
     backup.add_argument("file")
     backup.add_argument("--copy-to", default=None, help="also copy the archive off-host (local directory, or rsync/scp target like user@host:/path)")
@@ -952,7 +992,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    if args.command in ("bind-address", "tls", "backup", "backup-verify", "restore"):
+    if args.command in ("bind-address", "tls", "ssh-key", "backup", "backup-verify", "restore"):
         try:
             return args.func(None, None, args)
         except ValueError as exc:

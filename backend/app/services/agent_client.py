@@ -13,7 +13,23 @@ class AgentError(Exception):
         self.code = code
 
 
-def call_agent(operation: str, parameters: dict[str, object] | None = None, timeout: float = 5.0) -> dict[str, object]:
+def _is_remote(target) -> bool:
+    if target is None:
+        return False
+    host = getattr(target, "host", "localhost")
+    return host not in ("localhost", "127.0.0.1", "::1")
+
+
+def call_agent(
+    operation: str,
+    parameters: dict[str, object] | None = None,
+    timeout: float = 5.0,
+    target=None,
+) -> dict[str, object]:
+    if _is_remote(target):
+        from .remote_agent import call_remote_agent
+
+        return call_remote_agent(target, operation, parameters, timeout)
     payload = {
         "operation": operation,
         "request_id": uuid.uuid4().hex,

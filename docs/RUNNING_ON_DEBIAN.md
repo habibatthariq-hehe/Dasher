@@ -283,6 +283,21 @@ Environment=DASHER_ENABLE_METRICS=false
 
 Set those via a backend drop-in (`sudo systemctl edit dasher-backend`), daemon-reload and restart. `DASHER_TRUSTED_PROXY` lists the proxy IPs/CIDRs whose `X-Forwarded-Proto`/`X-Forwarded-For` headers are honored (used for the HTTPS requirement, login rate limiting, and audit client IPs); it is empty (trust nothing) by default, so a directly reachable backend cannot be spoofed with forwarded headers when bound to loopback. Verify: `curl -k https://<host>/` serves Dasher, `http://` redirects to HTTPS, and `http://<host>:8000` is unreachable from another machine.
 
+### Managing multiple servers
+
+One Dasher console can manage several servers. Each server still runs its own backend + agent; the console reaches a remote server's **local agent** over SSH, so the remote agent keeps its own allowlist and peer checks and nothing extra listens on the network there.
+
+On the console host:
+
+```bash
+sudo apt install -y openssh-client socat     # socat is needed on the *remote* server too
+sudo dasher-admin ssh-key-init               # create the backend SSH key
+sudo dasher-admin ssh-key-show              # print the public key
+ssh-copy-id -i /var/lib/dasher-manager/ssh/id_ed25519.pub <user>@<server>
+```
+
+Then sign in as an Administrator, open **Servers**, add the server (host, SSH user, port), probe its host key, and confirm the fingerprint after comparing it on the server (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`). Use **Test** to check reachability, and pick the server in the **Active server** switcher in the sidebar; every DHCP/DNS/WireRouter action then targets that server and is audited as `server:<name>/<action>`.
+
 ### Backup and restore
 
 ```bash
