@@ -44,3 +44,7 @@ jobs:
         run: cd frontend && npm ci
       - name: Build
         run: cd frontend && npm run build
+      - name: Install Playwright browser
+        run: cd frontend && npx playwright install --with-deps chromium
+      - name: E2E smoke test
+        run: cd frontend && npx playwright test

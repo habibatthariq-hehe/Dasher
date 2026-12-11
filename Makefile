@@ -1,9 +1,9 @@
-.PHONY: help install install-backend install-frontend migrate run-backend run-agent run-frontend test test-unit test-integration test-security test-frontend coverage lint build deb deb-verify install-deb clean
+.PHONY: help install install-backend install-frontend migrate run-backend run-agent run-frontend test test-unit test-integration test-security test-frontend test-e2e coverage lint build deb deb-verify install-deb clean
 
 PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python)
 
 help:
-	@echo "Targets: install migrate run-backend run-agent run-frontend test test-unit test-integration test-security test-frontend coverage lint build deb deb-verify clean"
+	@echo "Targets: install migrate run-backend run-agent run-frontend test test-unit test-integration test-security test-frontend test-e2e coverage lint build deb deb-verify clean"
 
 install: install-backend install-frontend
 
@@ -39,6 +39,9 @@ test-security:
 
 test-frontend:
 	cd frontend && npm test
+
+test-e2e:
+	cd frontend && npx playwright test
 
 coverage:
 	$(PYTHON) -m coverage run --source=backend/app -m unittest discover -s tests

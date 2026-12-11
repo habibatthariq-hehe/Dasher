@@ -11,3 +11,5 @@ dist/
 
 dist-deb/
 .coverage
+frontend/test-results/
+frontend/playwright-report/
