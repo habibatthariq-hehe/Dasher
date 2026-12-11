@@ -110,7 +110,8 @@ def build(output: Path, root: Path) -> None:
     output.mkdir(parents=True, exist_ok=True)
     if dpkg_deb:
         target = output / f"{PACKAGE}_{VERSION}_{ARCH}.deb"
-        subprocess.run([dpkg_deb, "--build", str(root), str(target)], check=True)
+        # Staged files belong to the build user; installed files must be root-owned.
+        subprocess.run([dpkg_deb, "--root-owner-group", "--build", str(root), str(target)], check=True)
         print(f"Built {target}")
     else:
         print(f"dpkg-deb not available; staged package tree at {root}")

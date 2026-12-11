@@ -25,6 +25,7 @@ class PackagingTest(unittest.TestCase):
         guide = (ROOT / "docs" / "RUNNING_ON_DEBIAN.md").read_text()
         self.assertIn("Ubuntu Server 22.04", guide)
         self.assertIn("Ubuntu Server 24.04", guide)
+        self.assertIn("Ubuntu Server 26.04", guide)
 
     def test_postinst_enables_backup_timer(self):
         postinst = (ROOT / "packaging" / "debian" / "dasher-manager.postinst").read_text()

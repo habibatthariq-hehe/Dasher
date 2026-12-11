@@ -2,7 +2,7 @@
 
 A web-based administration platform for Linux network services. Dasher Manager gives administrators one interface to inspect a server, manage DHCP and DNS configuration safely, and keep an audit trail — without replacing the native services themselves.
 
-- **Target platform:** Debian 12 (Bookworm) / 13 (Trixie) and Ubuntu Server 22.04 / 24.04 LTS, x86_64
+- **Target platform:** Debian 12 (Bookworm) / 13 (Trixie) and Ubuntu Server 22.04 / 24.04 / 26.04 LTS, x86_64
 - **Distribution:** native `.deb` package
 - **Architecture:** single server, unprivileged FastAPI backend + restricted root agent
 - **License:** MIT
