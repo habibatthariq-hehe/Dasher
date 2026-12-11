@@ -21,7 +21,7 @@ def upgrade():
             sa.Column("host", sa.String(), nullable=False, server_default="localhost"),
             sa.Column("ssh_user", sa.String(), nullable=False, server_default="dasher"),
             sa.Column("ssh_port", sa.Integer(), nullable=False, server_default="22"),
-            sa.Column("agent_socket", sa.String(), nullable=False, server_default="/run/Dasher-manager/agent.sock"),
+            sa.Column("agent_socket", sa.String(), nullable=False, server_default="/run/dasher-manager/agent.sock"),
             sa.Column("known_hosts", sa.String(), nullable=True),
             sa.Column("host_key_fingerprint", sa.String(), nullable=True),
             sa.Column("enabled", sa.Boolean(), nullable=False, server_default=sa.true()),
@@ -35,7 +35,7 @@ def upgrade():
         bind.execute(
             sa.text(
                 "INSERT INTO servers (id, name, host, ssh_user, ssh_port, agent_socket, enabled, is_local, created_at) "
-                "VALUES (:id, :name, 'localhost', 'dasher', 22, '/run/Dasher-manager/agent.sock', 1, 1, CURRENT_TIMESTAMP)"
+                "VALUES (:id, :name, 'localhost', 'dasher', 22, '/run/dasher-manager/agent.sock', 1, 1, CURRENT_TIMESTAMP)"
             ),
             {"id": uuid.uuid4().hex, "name": LOCAL_SERVER_NAME},
         )

@@ -114,7 +114,7 @@ class Server(Base):
     host = Column(String, nullable=False, default="localhost")
     ssh_user = Column(String, nullable=False, default="dasher")
     ssh_port = Column(Integer, nullable=False, default=22)
-    agent_socket = Column(String, nullable=False, default="/run/Dasher-manager/agent.sock")
+    agent_socket = Column(String, nullable=False, default="/run/dasher-manager/agent.sock")
     known_hosts = Column(String, nullable=True)
     host_key_fingerprint = Column(String, nullable=True)
     enabled = Column(Boolean, default=True, nullable=False)

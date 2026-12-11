@@ -8,6 +8,7 @@ the remote host and no shell is involved beyond that fixed command.
 
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -57,12 +58,12 @@ def _socat_available() -> bool:
     return shutil.which("socat") is not None
 
 
-def _host_keys(target: RemoteTarget) -> tuple[list[str], str]:
-    """Read the host keys and their SHA256 fingerprint without trusting them yet."""
-    ssh = _ssh_binary()
+def _host_keys(target: RemoteTarget) -> tuple[list[str], list[tuple[str, str]]]:
+    """Read the host keys and their SHA256 fingerprints without trusting them yet."""
     ssh_keyscan = shutil.which("ssh-keyscan")
-    if ssh_keyscan is None:
-        raise AgentError("ssh_unavailable", "ssh-keyscan not found (install openssh-client)")
+    ssh_keygen = shutil.which("ssh-keygen")
+    if ssh_keyscan is None or ssh_keygen is None:
+        raise AgentError("ssh_unavailable", "ssh-keyscan and ssh-keygen are needed (install openssh-client)")
     result = subprocess.run(
         [ssh_keyscan, "-p", str(target.ssh_port), "-T", "5", target.host],
         capture_output=True, text=True, timeout=20, check=False,
@@ -74,26 +75,38 @@ def _host_keys(target: RemoteTarget) -> tuple[list[str], str]:
         handle.write("\n".join(keys) + "\n")
         temp_path = handle.name
     try:
-        computed = subprocess.run(
-            [ssh, "-Q", "fingerprint", "-E", "sha256", "-f", temp_path],
+        # `ssh -Q fingerprint` was removed in OpenSSH 10; ssh-keygen -l is stable.
+        listed = subprocess.run(
+            [ssh_keygen, "-l", "-E", "sha256", "-f", temp_path],
             capture_output=True, text=True, timeout=10, check=False,
         )
-        fingerprints = [line.split()[-1] for line in computed.stdout.splitlines() if line.strip()]
     finally:
         Path(temp_path).unlink(missing_ok=True)
+    fingerprints: list[tuple[str, str]] = []
+    for line in listed.stdout.splitlines():
+        match = re.match(r"^\d+ (\S+) \S+ \((.+)\)$", line.strip())
+        if match:
+            fingerprints.append((match.group(2).lower(), match.group(1)))
     if not fingerprints:
         raise AgentError("host_unreachable", f"could not compute the host key fingerprint for {target.host}")
-    return keys, fingerprints[0]
+    return keys, fingerprints
+
+
+def _preferred(fingerprints: list[tuple[str, str]]) -> str:
+    for key_type, fingerprint in fingerprints:
+        if key_type == "ed25519":
+            return fingerprint
+    return fingerprints[0][1]
 
 
 def probe_host_key(target: RemoteTarget) -> str:
     """Return the SHA256 fingerprint of the host key, without trusting it yet."""
-    return _host_keys(target)[1]
+    return _preferred(_host_keys(target)[1])
 
 
 def pin_host_key(target: RemoteTarget, server_id: str, fingerprint: str) -> Path:
-    keys, actual = _host_keys(target)
-    if fingerprint != actual:
+    keys, fingerprints = _host_keys(target)
+    if fingerprint not in {value for _key_type, value in fingerprints}:
         raise AgentError("host_key_mismatch", f"the host key of {target.host} does not match the confirmed fingerprint")
     path = known_hosts_path(server_id)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -117,7 +130,8 @@ def call_remote_agent(target: RemoteTarget, operation: str, parameters: dict | N
         "parameters": parameters or {},
     }
     command = [
-        ssh, *SSH_OPTIONS.split(),
+        ssh,
+        *SSH_OPTIONS,
         "-o", "IdentitiesOnly=yes",
         "-o", f"UserKnownHostsFile={target.known_hosts}",
         "-i", str(key),

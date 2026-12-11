@@ -25,7 +25,7 @@ class ServerCreate(BaseModel):
     host: str
     ssh_user: str = "dasher"
     ssh_port: int = 22
-    agent_socket: str = "/run/Dasher-manager/agent.sock"
+    agent_socket: str = "/run/dasher-manager/agent.sock"
     enabled: bool = True
 
     @field_validator("name")
