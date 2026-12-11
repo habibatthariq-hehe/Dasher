@@ -65,6 +65,9 @@ documented project principle. Broad excepts are used only for non-fatal cleanup 
 
 ## Follow-ups
 
-- [ ] Add bandit to CI with this document as the baseline, so a new Medium/High fails the job.
+- [x] Add bandit to CI with this document as the baseline, so a new Medium/High fails the job.
+  CI runs `bandit -r backend/app scripts -ll -b bandit-baseline.json`; the baseline holds the 11
+  triaged findings above, and a new Medium/High finding fails the job.
 - [ ] Rotate the live VM test credentials (`vmtest` accounts, shared sudo password, metrics token).
-- [ ] Re-run the scan after the next feature round and update this file.
+- [ ] Re-run the scan after the next feature round and update this file (and the baseline if the
+  triage changes).
