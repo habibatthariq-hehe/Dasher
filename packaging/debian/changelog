@@ -4,6 +4,13 @@ dasher-manager (0.2.0) unstable; urgency=medium
     24.04 and 26.04 LTS as well as Debian 12/13 (same .deb format and
     dependencies); verified on Debian 12/13 and Ubuntu 26.04 LTS VMs.
   * Enable dasher-backup.timer from postinst alongside the watchdog timer.
+  * Off-host backups (`--copy-to`, `--keep`) and `backup-verify` restore rehearsal.
+  * Multi-server management: server inventory, SSH transport to remote agents
+    with pinned host keys, per-server circuit breaker and health pings,
+    server switcher and Servers page; `dasher-admin ssh-key-init/ssh-key-show`.
+  * `dasher-admin tls` (guide, self-signed, acme, status, reset) for HTTPS setup.
+  * SQLite foreign keys (migration 0004); Kea config comments preserved;
+    constant-time metrics/adoption token checks; Recharts removed.
   * WireRouter single-VPS routing profile: boot persistence, start/stop,
     forwarding/NAT datapath, managed routes, full/split client profiles,
     Private DNS with BIND9 forwarders.

@@ -72,7 +72,7 @@ documented project principle. Broad excepts are used only for non-fatal cleanup 
 - [x] Add bandit to CI with this document as the baseline, so a new Medium/High fails the job.
   CI runs `bandit -r backend/app scripts -ll -b bandit-baseline.json`; the baseline holds the 11
   triaged findings above, and a new Medium/High finding fails the job.
-- [ ] Rotate the live VM test credentials (`vmtest` accounts, shared sudo password, metrics token).
+- [x] Rotate the live VM test credentials (`vmtest` accounts, shared sudo password, metrics token).
   Done 2026-12-11: no `vmtest` accounts exist on the VMs; the shared sudo password was rotated on
   Debian 12/13 and Ubuntu 26.04. The metrics token rotates with the backend environment if enabled.
 - [x] Re-run the scan after the next feature round and update this file (and the baseline if the
