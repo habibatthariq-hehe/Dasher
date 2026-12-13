@@ -14,6 +14,7 @@ try:
 except ImportError:  # pragma: no cover - non-Unix fallback
     fcntl = None
 
+from ...core.distro import bind_service_unit
 from ..core.config import AgentSettings
 from ..ipc.protocol import AgentError, AgentRequest
 from . import bind9_zone, transaction, wireguard
@@ -22,6 +23,8 @@ from .health import service_health
 
 COMMAND_ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
 ZONE_RE = re.compile(r'zone\s+"([^"]+)"\s*\{', re.IGNORECASE)
+NAMED_UNIT = bind_service_unit()
+SELINUXFS = Path("/sys/fs/selinux")
 STAGED_CANDIDATE_MAX_AGE_SECONDS = 86400
 
 
@@ -280,6 +283,24 @@ def _append_zone_block(conf_content: str, zone: str, zone_file: Path) -> str:
     return prefix + block
 
 
+def _restore_selinux_context(target: Path) -> None:
+    """Best-effort SELinux relabel of a file the agent just rewrote.
+
+    Fedora and Rocky Linux run SELinux in enforcing mode by default. Zone
+    and named.conf files written by the agent must carry the context that
+    the distro file labelling expects or named.service cannot read them.
+    No-op when SELinux is not mounted (Debian/Ubuntu) or restorecon is
+    unavailable; failures never fail the already-validated write.
+    """
+    restorecon = shutil.which("restorecon")
+    if not restorecon or not SELINUXFS.is_dir():
+        return
+    try:
+        subprocess.run([restorecon, str(target)], capture_output=True, timeout=5, check=False, env=COMMAND_ENV)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def _write_file(settings: AgentSettings, target: Path, content: str) -> None:
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o750)
     if target.is_file() and not target.is_symlink():
@@ -288,6 +309,7 @@ def _write_file(settings: AgentSettings, target: Path, content: str) -> None:
     else:
         mode, uid, gid = 0o644, os.getuid(), os.getgid()
     transaction._atomic_write(target, content, mode, uid, gid)
+    _restore_selinux_context(target)
 
 
 def _backup_existing(settings: AgentSettings, source: Path, backup_id: str, extra: dict | None = None) -> Path:
@@ -308,17 +330,17 @@ def _restore_backup(backup: Path, target: Path, settings: AgentSettings) -> None
 
 def _reload_named(settings: AgentSettings) -> str:
     systemctl = shutil.which("systemctl")
-    if not systemctl or "named.service" not in settings.service_units:
+    if not systemctl or NAMED_UNIT not in settings.service_units:
         return "skipped"
     try:
         active = subprocess.run(
-            [systemctl, "is-active", "--quiet", "named.service"],
+            [systemctl, "is-active", "--quiet", NAMED_UNIT],
             capture_output=True, timeout=1, check=False, env=COMMAND_ENV,
         )
         if active.returncode != 0:
             return "skipped"
         reloaded = subprocess.run(
-            [systemctl, "reload", "named.service"],
+            [systemctl, "reload", NAMED_UNIT],
             capture_output=True, timeout=10, check=False, env=COMMAND_ENV,
         )
         return "reloaded" if reloaded.returncode == 0 else f"reload failed (rc={reloaded.returncode})"
@@ -328,14 +350,14 @@ def _reload_named(settings: AgentSettings) -> str:
 
 def _service_was_active(settings: AgentSettings) -> bool:
     try:
-        return bool(service_health(settings, "named.service").get("active"))
+        return bool(service_health(settings, NAMED_UNIT).get("active"))
     except Exception:
         return False
 
 
 def _service_now_active(settings: AgentSettings) -> tuple[bool, str]:
     try:
-        health = service_health(settings, "named.service")
+        health = service_health(settings, NAMED_UNIT)
         return bool(health.get("active")), str(health.get("detail", ""))
     except Exception as exc:
         return False, str(exc)
@@ -384,7 +406,7 @@ def _detect(settings: AgentSettings) -> dict:
             version = output.splitlines()[0] if output else "unknown"
         except (OSError, subprocess.SubprocessError):
             version = "unknown"
-    unit = "named.service"
+    unit = NAMED_UNIT
     state = "unknown"
     systemctl = shutil.which("systemctl")
     if systemctl and unit in settings.service_units:
@@ -1046,7 +1068,7 @@ def dispatch_bind9(settings: AgentSettings, request: AgentRequest) -> dict:
             "applied": True,
             **result,
             "validation": validation,
-            "health": service_health(settings, "named.service"),
+            "health": service_health(settings, NAMED_UNIT),
         }
     if operation == "dns.bind9.adoption.token":
         action = _str_param(parameters, "action")

@@ -15,11 +15,14 @@ from backend.app.agent.operations import bind9, bind9_zone, handlers, isc, kea_c
 
 class AgentBugfixesTest(unittest.TestCase):
     def test_apply_staged_isc6_and_dry_run(self):
-        settings = replace(agent_settings, service_units=frozenset({"isc-dhcp-server6.service"}))
+        from backend.app.core.distro import isc_service_unit
+
+        isc6_unit = isc_service_unit(6, agent_settings)
+        settings = replace(agent_settings, service_units=frozenset({isc6_unit}))
         with patch.object(handlers.transaction, "apply", return_value={"applied": True}), patch.object(
             handlers.isc, "_reload", return_value="reload requested"
         ) as isc_reload, patch.object(
-            handlers, "service_health", return_value={"unit": "isc-dhcp-server6.service", "active": True}
+            handlers, "service_health", return_value={"unit": isc6_unit, "active": True}
         ) as health_mock:
             res = handlers.dispatch(
                 settings,
@@ -27,7 +30,7 @@ class AgentBugfixesTest(unittest.TestCase):
             )
         self.assertEqual(res["family"], 6)
         isc_reload.assert_called_once_with(settings, 6)
-        health_mock.assert_called_once_with(settings, "isc-dhcp-server6.service")
+        health_mock.assert_called_once_with(settings, isc6_unit)
 
         with patch.object(handlers.transaction, "apply", return_value={"applied": False, "dry_run": True}), patch.object(
             handlers.kea, "_reload_kea"
@@ -186,3 +189,39 @@ class AgentBugfixesTest(unittest.TestCase):
             log_entry = json.loads((base / "agent.log").read_text(encoding="utf-8").strip())
             self.assertEqual(log_entry["operation"], "operations.get")
             self.assertEqual(log_entry["result"], "invalid_parameters")
+
+
+class RhelDistroOperationsTest(unittest.TestCase):
+    def test_isc_detect_reports_rhel_unit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            conf = Path(tmp) / "dhcpd.conf"
+            conf.write_text("# empty\n")
+            settings = replace(agent_settings, distro_family="rhel", config_paths={"isc": str(conf), "isc6": str(conf)})
+            with patch.object(isc.shutil, "which", return_value=None):
+                self.assertEqual(isc._detect(settings, 4)["service"], "dhcpd.service")
+                self.assertEqual(isc._detect(settings, 6)["service"], "dhcpd6.service")
+
+
+class SelinuxRestoreconTest(unittest.TestCase):
+    def _run_restore(self, which_value, selinux_mounted):
+        fake_fs = Path("/unused")
+        with patch.object(bind9.shutil, "which", return_value=which_value), patch.object(
+            bind9, "SELINUXFS", fake_fs
+        ), patch.object(Path, "is_dir", return_value=selinux_mounted), patch.object(
+            bind9.subprocess, "run"
+        ) as run:
+            bind9._restore_selinux_context(Path("/var/named/example.com.zone"))
+        return run
+
+    def test_restorecon_runs_when_selinux_mounted(self):
+        run = self._run_restore("/usr/sbin/restorecon", True)
+        run.assert_called_once()
+        self.assertEqual(run.call_args[0][0], ["/usr/sbin/restorecon", "/var/named/example.com.zone"])
+
+    def test_restorecon_skipped_without_selinux(self):
+        run = self._run_restore("/usr/sbin/restorecon", False)
+        run.assert_not_called()
+
+    def test_restorecon_skipped_without_binary(self):
+        run = self._run_restore(None, True)
+        run.assert_not_called()

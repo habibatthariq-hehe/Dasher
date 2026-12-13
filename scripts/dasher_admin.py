@@ -324,10 +324,30 @@ def _cmd_bind_address(backend, db, args) -> int:
     return 2
 
 
+_OS_RELEASE = Path("/etc/os-release")
+_RHEL_DISTRO_IDS = frozenset({"fedora", "rhel", "centos", "rocky", "almalinux", "ol"})
+
+
+def _install_command(package: str) -> str:
+    """Distro-aware install hint: dnf on Fedora/Rocky/RHEL, apt elsewhere."""
+    try:
+        fields = {}
+        for line in _OS_RELEASE.read_text(encoding="utf-8", errors="replace").splitlines():
+            key, separator, value = line.partition("=")
+            if separator:
+                fields[key.strip()] = value.strip().strip('"')
+    except OSError:
+        fields = {}
+    ids = {fields.get("ID", "").lower()} | {item.lower() for item in fields.get("ID_LIKE", "").split()}
+    if ids & _RHEL_DISTRO_IDS or ids & {"rhel", "fedora", "centos"}:
+        return f"dnf install {package}"
+    return f"apt install {package}"
+
+
 def _openssl() -> str:
     openssl = shutil.which("openssl")
     if openssl is None:
-        raise ValueError("openssl is required to generate a certificate; install it with: apt install openssl")
+        raise ValueError(f"openssl is required to generate a certificate; install it with: {_install_command('openssl')}")
     return openssl
 
 
@@ -480,7 +500,7 @@ def _cmd_tls(backend, db, args) -> int:
         _audit_bind("system.tls.cli_acme", domain)
         print(f"HTTPS backend drop-in written for {domain}.")
         print("Next steps for a publicly trusted certificate:")
-        print(f"  1. sudo apt install certbot")
+        print(f"  1. sudo {_install_command('certbot')}")
         print(f"  2. sudo certbot certonly --nginx -d {domain}")
         print(f"  3. Include the packaged nginx config (packaging/proxy/nginx-dasher.conf), set the")
         print(f"     certificate paths to /etc/letsencrypt/live/{domain}/, then: sudo nginx -t && sudo systemctl reload nginx")

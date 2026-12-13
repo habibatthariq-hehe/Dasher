@@ -2,8 +2,8 @@
 
 A web-based administration platform for Linux network services. Dasher Manager gives administrators one interface to inspect a server, manage DHCP and DNS configuration safely, and keep an audit trail, without replacing the native services themselves.
 
-- **Target platform:** Debian 12 (Bookworm) / 13 (Trixie) and Ubuntu Server 22.04 / 24.04 / 26.04 LTS, x86_64
-- **Distribution:** native `.deb` package
+- **Target platform:** Debian 12 (Bookworm) / 13 (Trixie), Ubuntu Server 22.04 / 24.04 / 26.04 LTS, Fedora 41+, and Rocky Linux 9 / 10, x86_64
+- **Distribution:** native `.deb` package (Debian/Ubuntu) and `.rpm` package (Fedora/Rocky Linux)
 - **Architecture:** unprivileged FastAPI backend + restricted root agent per host; one console can manage several servers
 - **License:** MIT
 
@@ -59,7 +59,7 @@ frontend/e2e/     Playwright smoke tests (run against a real backend)
 tests/            unit/, integration/, security/, fixtures/
 docs/             design, run guides, security scan, backlogs
 migrations/       Alembic schema migrations (under backend/)
-packaging/        Debian, systemd, config assets
+packaging/        Debian and RPM packaging, systemd units, config assets
 scripts/          dasher-admin and packaging automation
 shared/           cross-component contracts
 Makefile          developer commands
@@ -69,7 +69,7 @@ Makefile          developer commands
 
 ### Prerequisites
 
-- Python 3.11+ (3.11 / 3.13 are the supported Debian and Ubuntu targets)
+- Python 3.11+ (3.11 / 3.13 are the supported Debian and Ubuntu targets; Rocky Linux 9 ships 3.9 as `python3`, so install `python3.11` there)
 - Node.js 20+, npm 10+
 - Optional: `kea-dhcp4`/`kea-dhcp6`, `dhcpd`, `named` + `named-checkzone` when testing against real services (tests use temp files and don't need them installed)
 - For multi-server management: `openssh-client` on the console and `socat` on each managed server (both are documented in the run guide)
@@ -121,6 +121,8 @@ make lint              # ruff
 make build             # frontend type-check + production build
 make deb               # build the Debian package (dist-deb/)
 make deb-verify        # packaging tests (17)
+make rpm               # build the Fedora/Rocky RPM (dist-rpm/)
+make rpm-verify        # distro + RPM packaging tests
 ```
 
 Tests run in temporary directories with an isolated agent; they never modify host DHCP/DNS configuration. CI runs the Python suites under coverage, a bandit security gate (with a triaged baseline, see [SECURITY_SCAN.md](docs/SECURITY_SCAN.md)), the frontend build and Vitest, and the Playwright e2e job on Python 3.13 and Node 20.
@@ -128,6 +130,7 @@ Tests run in temporary directories with an isolated agent; they never modify hos
 ## Documentation & status
 
 - [Running on Debian 12/13 or Ubuntu Server LTS (step-by-step)](docs/RUNNING_ON_DEBIAN.md)
+- [Running on Fedora or Rocky Linux (RPM, SELinux, firewalld notes)](docs/RUNNING_ON_FEDORA_ROCKY.md)
 - [Security scan and triage](docs/SECURITY_SCAN.md)
 - [Next work backlog](docs/next-work.md)
 - [Frontend design system](frontend/DESIGN.md): antislop design direction, palette, typography, component standards
@@ -145,4 +148,4 @@ Milestones M1–M12 are implemented and verified. Current state:
 - **Automated:** 375 backend tests, 49 frontend tests, 17 packaging tests, a Playwright e2e smoke suite, a coverage gate, and a bandit security gate, all in CI.
 - **Known limits:** multi-core failover is status-only; arm64 is not built or verified yet; OIDC/LDAP and 2FA are not implemented. See [docs/next-work.md](docs/next-work.md).
 
-Build the package with `make deb` on Debian, or install with `apt install ./dasher-manager_0.2.0_amd64.deb` so dependencies resolve (see [packaging/README.md](packaging/README.md)).
+Build the package with `make deb` on Debian, or install with `apt install ./dasher-manager_0.2.0_amd64.deb` so dependencies resolve (see [packaging/README.md](packaging/README.md)). On Fedora or Rocky Linux, build with `make rpm` and install with `dnf install ./dist-rpm/rpmbuild/RPMS/x86_64/dasher-manager-0.2.0-1.*.x86_64.rpm`.

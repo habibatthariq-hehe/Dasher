@@ -52,20 +52,8 @@ def optional_tree(source: Path, destination: Path, label: str) -> None:
         print(f"note: {label} not present at {source}; skipping (run `make build` first for a complete package)")
 
 
-def stage(root: Path) -> Path:
-    if root.exists():
-        shutil.rmtree(root)
-    debian = root / "DEBIAN"
-    debian.mkdir(parents=True)
-    (debian / "control").write_text(CONTROL, encoding="utf-8")
-    (debian / "conffiles").write_text("/etc/dasher-manager/config.yaml\n", encoding="utf-8")
-
-    for name in ("postinst", "prerm", "postrm"):
-        source = ROOT / "packaging" / "debian" / f"{PACKAGE}.{name}"
-        target = debian / name
-        shutil.copy2(source, target)
-        target.chmod(target.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-
+def stage_payload(root: Path, systemd_dest: str = "lib/systemd/system") -> Path:
+    """Stage the installed payload under ``root`` (shared by .deb and .rpm)."""
     mappings = [
         (ROOT / "backend" / "app", root / "usr/lib/dasher-manager/backend/app", False),
         (ROOT / "backend" / "alembic.ini", root / "usr/lib/dasher-manager/backend/alembic.ini", False),
@@ -73,7 +61,7 @@ def stage(root: Path) -> Path:
         (ROOT / "backend" / "migrations", root / "usr/lib/dasher-manager/backend/migrations", False),
         (ROOT / "scripts" / "dasher_admin.py", root / "usr/bin/dasher-admin", False),
         (ROOT / "frontend" / "dist", root / "usr/lib/dasher-manager/frontend", True),
-        (ROOT / "packaging" / "systemd", root / "lib/systemd/system", False),
+        (ROOT / "packaging" / "systemd", root / systemd_dest, False),
         (ROOT / "packaging" / "config", root / "etc/dasher-manager", False),
     ]
     for source, destination, optional in mappings:
@@ -102,6 +90,23 @@ def stage(root: Path) -> Path:
     ):
         (root / directory).mkdir(parents=True, exist_ok=True)
     return root
+
+
+def stage(root: Path) -> Path:
+    if root.exists():
+        shutil.rmtree(root)
+    debian = root / "DEBIAN"
+    debian.mkdir(parents=True)
+    (debian / "control").write_text(CONTROL, encoding="utf-8")
+    (debian / "conffiles").write_text("/etc/dasher-manager/config.yaml\n", encoding="utf-8")
+
+    for name in ("postinst", "prerm", "postrm"):
+        source = ROOT / "packaging" / "debian" / f"{PACKAGE}.{name}"
+        target = debian / name
+        shutil.copy2(source, target)
+        target.chmod(target.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+    return stage_payload(root)
 
 
 def build(output: Path, root: Path) -> None:

@@ -1,6 +1,7 @@
 import shutil
 import subprocess
 
+from ...core.distro import isc_service_unit
 from ..core.config import AgentSettings
 from ..ipc.operations.adapters.dhcp.kea import KeaDHCPServiceAdapter
 from ..ipc.operations.adapters.isc import ISCDHCPServiceAdapter
@@ -75,7 +76,7 @@ def dispatch(settings: AgentSettings, request: AgentRequest) -> dict[str, object
             health = service_health(settings, f"kea-dhcp{family}.service")
         elif config_key in ("isc", "isc6"):
             reload = isc._reload(settings, family)
-            health = service_health(settings, f"isc-dhcp-server{'6' if family == 6 else ''}.service")
+            health = service_health(settings, isc_service_unit(family, settings))
         else:
             reload = "skipped: unsupported config"
             health = {"unit": str(config_key), "active": False, "detail": "not checked"}

@@ -34,7 +34,7 @@ RestrictNamespaces=true
 LockPersonality=true
 MemoryDenyWriteExecute=true
 PrivateTmp=true
-ReadWritePaths=-/etc/kea -/etc/dhcp -/etc/bind -/etc/wireguard -/etc/sysctl.d -/etc/systemd/system -/etc/dasher-manager /var/lib/dasher-manager /var/log/dasher-manager -/run/dasher-manager
+ReadWritePaths=-/etc/kea -/etc/dhcp -/etc/bind -/etc/named -/var/named -/etc/wireguard -/etc/sysctl.d -/etc/systemd/system -/etc/dasher-manager /var/lib/dasher-manager /var/log/dasher-manager -/run/dasher-manager
 ReadOnlyPaths=/usr/lib/dasher-manager
 UMask=0007
 

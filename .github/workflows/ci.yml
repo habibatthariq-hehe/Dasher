@@ -31,6 +31,27 @@ jobs:
       - name: Coverage gate
         run: python -m coverage report
 
+  distro:
+    name: Distro packaging (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: fedora:42
+            python: python3
+          - image: rockylinux/rockylinux:9
+            python: python3.11
+    steps:
+      - uses: actions/checkout@v4
+      - name: Distro detection and RPM packaging tests in container
+        env:
+          DISTRO_IMAGE: ${{ matrix.image }}
+          DISTRO_PYTHON: ${{ matrix.python }}
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src "$DISTRO_IMAGE" bash -c \
+            "dnf install -y $DISTRO_PYTHON && PYTHONDONTWRITEBYTECODE=1 $DISTRO_PYTHON -m unittest tests.unit.test_distro_rpm tests.unit.test_packaging -v"
+
   frontend:
     runs-on: ubuntu-latest
     steps:

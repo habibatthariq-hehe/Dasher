@@ -3,6 +3,10 @@ dasher-manager (0.2.0) unstable; urgency=medium
   * Ubuntu Server LTS support: the package installs on Ubuntu 22.04,
     24.04 and 26.04 LTS as well as Debian 12/13 (same .deb format and
     dependencies); verified on Debian 12/13 and Ubuntu 26.04 LTS VMs.
+  * Fedora and Rocky Linux support: native RPM package (same payload and
+    systemd units), agent distro detection from /etc/os-release for BIND
+    paths (/etc/named.conf, /var/named) and ISC dhcpd unit names, plus
+    SELinux restorecon handling for BIND files on RHEL-family hosts.
   * Enable dasher-backup.timer from postinst alongside the watchdog timer.
   * Off-host backups (`--copy-to`, `--keep`) and `backup-verify` restore rehearsal.
   * Multi-server management: server inventory, SSH transport to remote agents

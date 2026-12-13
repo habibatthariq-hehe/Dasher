@@ -1,6 +1,10 @@
-# Debian packaging (M12)
+# Packaging (Debian `.deb` and Fedora/Rocky `.rpm`)
 
-Native `.deb` packaging for Dasher Manager.
+Native `.deb` packaging for Dasher Manager on Debian/Ubuntu, and native
+`.rpm` packaging (same payload and systemd units) for Fedora and Rocky
+Linux. See [RUNNING_ON_FEDORA_ROCKY.md](../docs/RUNNING_ON_FEDORA_ROCKY.md)
+for the RHEL-family runtime differences (BIND paths, ISC unit names,
+SELinux, firewalld).
 
 ## Layout
 
@@ -76,5 +80,46 @@ systemctl status dasher-backend dasher-agent
 curl http://127.0.0.1:8000/health   # also reachable on the machine IP + VPN; bound 0.0.0.0 (DASHER_BIND_HOST/DASHER_BIND_PORT)
 ```
 
-Test install/upgrade/remove/purge in a disposable Debian VM; never on a host
-with existing DHCP/DNS configuration you care about.
+## RPM packaging (Fedora / Rocky Linux)
+
+```
+rpm/dasher-manager.spec              RPM spec (payload mirrors the .deb layout)
+```
+
+Systemd units install to `/usr/lib/systemd/system` (the Fedora/Rocky
+unitdir) instead of `/lib/systemd/system`; every other installed path is
+identical to the `.deb`, so the same units and agent defaults apply. The
+agent detects the RHEL family from `/etc/os-release` and then uses
+`/etc/named.conf` with zones in `/var/named` and `dhcpd[.service]` unit
+names for ISC DHCP.
+
+Dependency names differ from Debian: `iproute` (not `iproute2`),
+`procps-ng` (not `procps`), `shadow-utils` (provides `useradd`, not
+`adduser`), `bind` and `kea-dhcp4` replace `bind9` abstracts, and
+`dhcp-server` replaces `isc-dhcp-server`. Rocky/RHEL 9 needs
+`python3.11` (system `python3` is 3.9); the spec declares it
+conditionally and `%post` selects it when `python3` is too old.
+
+Build on Fedora/Rocky (with `rpm-build`, Node/npm):
+
+```bash
+make rpm        # frontend build, then scripts/build_rpm.py + rpmbuild
+make rpm-verify # distro detection + packaging tests
+sudo dnf install ./dist-rpm/rpmbuild/RPMS/x86_64/dasher-manager-0.2.0-1.*.x86_64.rpm
+```
+
+`scripts/build_rpm.py` shares payload staging with `scripts/build_deb.py`,
+creates the source tarball the spec expects, and still stages the full
+tree under `dist-rpm/tree` when `rpmbuild` is absent (the systemd units
+then land in `usr/lib/systemd/system`).
+
+Lifecycle mirrors the Debian maintainer scripts through RPM scriptlets:
+`%pre`/`%post` create the `dasher` account with `groupadd`/`useradd`,
+build the venv, run migrations, `restorecon` Dasher's trees for SELinux,
+and enable/start all units including the timers; `%preun` stops the
+services on removal; `%postun` reloads systemd and disables the units on
+removal. `/var/lib/dasher-manager` data is preserved on removal, and
+`/etc/dasher-manager/config.yaml` is `%config(noreplace)`.
+
+Test install/upgrade/remove/purge in a disposable Debian, Fedora, or Rocky
+VM; never on a host with existing DHCP/DNS configuration you care about.

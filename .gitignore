@@ -10,6 +10,7 @@ dist/
 .commandcode/
 
 dist-deb/
+dist-rpm/
 .coverage
 frontend/test-results/
 frontend/playwright-report/

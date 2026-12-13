@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from ...core.distro import isc_service_unit, kea_service_unit
 from ..core.config import AgentSettings
 from ..ipc.operations.adapters.dhcp.kea import KeaDHCPServiceAdapter
 from ..ipc.protocol import AgentRequest
@@ -258,7 +259,10 @@ def dispatch_kea(settings: AgentSettings, request: AgentRequest) -> dict:
         return {"backup_id": applied["backup_id"], "reload": _reload_kea(settings, family)}
     if operation == "dhcp.conflicts":
         conflicts = []
-        services = [("kea-dhcp4.service", "kea-dhcp6.service"), ("isc-dhcp-server.service", "isc-dhcp-server6.service")]
+        services = [
+            (kea_service_unit(4), kea_service_unit(6)),
+            (isc_service_unit(4, settings), isc_service_unit(6, settings)),
+        ]
         systemctl = shutil.which("systemctl")
         active = {}
         if systemctl:
@@ -272,10 +276,10 @@ def dispatch_kea(settings: AgentSettings, request: AgentRequest) -> dict:
                         active[unit] = result.returncode == 0
                     except (OSError, subprocess.SubprocessError):
                         active[unit] = False
-        if active.get("kea-dhcp4.service") and active.get("isc-dhcp-server.service"):
-            conflicts.append({"family": 4, "services": ["kea-dhcp4.service", "isc-dhcp-server.service"]})
-        if active.get("kea-dhcp6.service") and active.get("isc-dhcp-server6.service"):
-            conflicts.append({"family": 6, "services": ["kea-dhcp6.service", "isc-dhcp-server6.service"]})
+        if active.get(services[0][0]) and active.get(services[1][0]):
+            conflicts.append({"family": 4, "services": [services[0][0], services[1][0]]})
+        if active.get(services[0][1]) and active.get(services[1][1]):
+            conflicts.append({"family": 6, "services": [services[0][1], services[1][1]]})
         return {"conflicts": conflicts, "safe": not conflicts}
 
     if operation == "dhcp.kea.leases":

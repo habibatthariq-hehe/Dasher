@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from ...core.distro import isc_service_unit
 from ..core.config import AgentSettings
 from ..ipc.protocol import AgentRequest
 from . import isc_config, transaction
@@ -41,7 +42,7 @@ def _detect(settings: AgentSettings, family: int) -> dict:
             version = output.splitlines()[0] if output else "unknown"
         except (OSError, subprocess.SubprocessError):
             version = "unknown"
-    unit = "isc-dhcp-server6.service" if family == 6 else "isc-dhcp-server.service"
+    unit = isc_service_unit(family, settings)
     state = "unknown"
     systemctl = shutil.which("systemctl")
     if systemctl and unit in settings.service_units:
@@ -102,7 +103,7 @@ def _native_validate(content: str, family: int) -> dict:
 
 
 def _reload(settings: AgentSettings, family: int) -> str:
-    unit = "isc-dhcp-server6.service" if family == 6 else "isc-dhcp-server.service"
+    unit = isc_service_unit(family, settings)
     if unit not in settings.service_units:
         return "skipped: unit not allowed"
     systemctl = shutil.which("systemctl")

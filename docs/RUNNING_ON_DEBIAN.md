@@ -337,7 +337,8 @@ Logs:
 | `DASHER_AGENT_SOCKET` | `/run/Dasher-manager/agent.sock` | Agent Unix socket |
 | `DASHER_BACKEND_UID` / `_GID` | `dasher` user/group | Allowed caller identity for agent |
 | `DASHER_AGENT_CONFIGS` | built-in defaults | JSON map of config keys to file paths |
-| `DASHER_AGENT_ZONE_DIR` | `/etc/bind/zones` | BIND9 zone file directory |
+| `DASHER_AGENT_ZONE_DIR` | `/etc/bind/zones` (RHEL family: `/var/named`) | BIND9 zone file directory |
+| `DASHER_DISTRO_FAMILY` | auto-detected from `/etc/os-release` | Force `debian` or `rhel` defaults (Fedora/Rocky use `/etc/named.conf`, `/var/named`, `dhcpd` units) |
 | `DASHER_AGENT_STAGING` | `/var/lib/Dasher-manager/operations` | Staged candidates |
 | `DASHER_AGENT_BACKUPS` | `/var/lib/Dasher-manager/backups` | Backups + transaction records |
 | `DASHER_AGENT_LOG` | `/var/log/Dasher-manager/agent.log` | Agent audit log |

@@ -4,6 +4,19 @@ import os
 import pwd
 from dataclasses import dataclass, field
 
+from ...core.distro import (
+    default_config_paths as _default_config_paths,
+)
+from ...core.distro import (
+    default_service_units as _default_service_units,
+)
+from ...core.distro import (
+    default_zone_dir as _default_zone_dir,
+)
+from ...core.distro import (
+    host_distro,
+)
+
 
 def _int_env(name: str, default: int | None = None) -> int | None:
     raw = os.getenv(name)
@@ -89,25 +102,23 @@ def _resolve_gid() -> int:
     return os.getgid()
 
 
-DEFAULT_CONFIGS = {
-    "kea": "/etc/kea/kea-dhcp4.conf",
-    "kea6": "/etc/kea/kea-dhcp6.conf",
-    "isc": "/etc/dhcp/dhcpd.conf",
-    "isc6": "/etc/dhcp/dhcpd6.conf",
-    "bind9": "/etc/bind/named.conf",
-}
+def _resolve_distro_family() -> str:
+    raw = os.getenv("DASHER_DISTRO_FAMILY")
+    if raw:
+        family = raw.strip().lower()
+        if family not in ("debian", "rhel", "unknown"):
+            raise ValueError(f"DASHER_DISTRO_FAMILY must be 'debian', 'rhel' or 'unknown', got {raw!r}")
+        return family
+    return host_distro().family
 
-DEFAULT_ZONE_DIR = "/etc/bind/zones"
 
-DEFAULT_UNITS = [
-    "dasher-backend.service",
-    "dasher-agent.service",
-    "kea-dhcp4.service",
-    "kea-dhcp6.service",
-    "isc-dhcp-server.service",
-    "isc-dhcp-server6.service",
-    "named.service",
-]
+# Debian-family defaults, kept for backwards compatibility. The RHEL-family
+# equivalents (Fedora, Rocky Linux) come from backend.app.core.distro.
+DEFAULT_CONFIGS = _default_config_paths("debian")
+
+DEFAULT_ZONE_DIR = _default_zone_dir("debian")
+
+DEFAULT_UNITS = _default_service_units("debian")
 
 
 @dataclass(frozen=True)
@@ -120,7 +131,8 @@ class AgentSettings:
     staging_dir: str = os.getenv("DASHER_AGENT_STAGING", "/var/lib/Dasher-manager/operations")
     backup_dir: str = os.getenv("DASHER_AGENT_BACKUPS", "/var/lib/Dasher-manager/backups")
     log_path: str = os.getenv("DASHER_AGENT_LOG", "/var/log/Dasher-manager/agent.log")
-    zone_dir: str = os.getenv("DASHER_AGENT_ZONE_DIR", DEFAULT_ZONE_DIR)
+    distro_family: str = field(default_factory=_resolve_distro_family)
+    zone_dir: str | None = field(default_factory=lambda: os.getenv("DASHER_AGENT_ZONE_DIR") or None)
     wireguard_dir: str = os.getenv("DASHER_WIREGUARD_DIR", "/etc/wireguard")
     systemd_system_dir: str = os.getenv("DASHER_SYSTEMD_DIR", "/etc/systemd/system")
     bind_port: int = field(default_factory=lambda: _int_env("DASHER_BIND_PORT", 8000))
@@ -128,12 +140,28 @@ class AgentSettings:
     watchdog_handshake_max_age_minutes: int = field(
         default_factory=lambda: _int_env("DASHER_WATCHDOG_HANDSHAKE_MINUTES", _int_env("DASHER_WATCHDOG_HANDSHAKE_MAX_AGE", 30))
     )
-    config_paths: dict[str, str] = field(default_factory=lambda: {**DEFAULT_CONFIGS, **_json_env("DASHER_AGENT_CONFIGS", {})})
-    service_units: frozenset[str] = field(default_factory=lambda: frozenset(
-        _json_list_env("DASHER_AGENT_UNITS", DEFAULT_UNITS)
-    ))
+    # None means "derive from the detected distribution family in
+    # __post_init__"; an explicitly passed value is always honoured.
+    config_paths: dict[str, str] | None = None
+    service_units: frozenset[str] | None = None
 
     def __post_init__(self) -> None:
+        if self.distro_family not in ("debian", "rhel", "unknown"):
+            raise ValueError(f"distro_family must be 'debian', 'rhel' or 'unknown', got {self.distro_family!r}")
+        if self.zone_dir is None:
+            object.__setattr__(self, "zone_dir", os.getenv("DASHER_AGENT_ZONE_DIR") or _default_zone_dir(self.distro_family))
+        if self.config_paths is None:
+            object.__setattr__(
+                self,
+                "config_paths",
+                {**_default_config_paths(self.distro_family), **_json_env("DASHER_AGENT_CONFIGS", {})},
+            )
+        if self.service_units is None:
+            object.__setattr__(
+                self,
+                "service_units",
+                frozenset(_json_list_env("DASHER_AGENT_UNITS", _default_service_units(self.distro_family))),
+            )
         if self.backend_uid < 0:
             raise ValueError("backend_uid must not be negative")
         if self.backend_gid < 0:

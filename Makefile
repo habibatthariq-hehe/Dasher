@@ -1,9 +1,9 @@
-.PHONY: help install install-backend install-frontend migrate run-backend run-agent run-frontend test test-unit test-integration test-security test-frontend test-e2e coverage lint build deb deb-verify install-deb clean
+.PHONY: help install install-backend install-frontend migrate run-backend run-agent run-frontend test test-unit test-integration test-security test-frontend test-e2e coverage lint build deb deb-verify install-deb rpm rpm-verify install-rpm clean
 
 PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python)
 
 help:
-	@echo "Targets: install migrate run-backend run-agent run-frontend test test-unit test-integration test-security test-frontend test-e2e coverage lint build deb deb-verify clean"
+	@echo "Targets: install migrate run-backend run-agent run-frontend test test-unit test-integration test-security test-frontend test-e2e coverage lint build deb deb-verify rpm rpm-verify clean"
 
 install: install-backend install-frontend
 
@@ -63,6 +63,16 @@ deb-verify:
 install-deb:
 	$(PYTHON) scripts/build_deb.py --install-root $(DESTDIR)
 
+rpm:
+	$(MAKE) build
+	$(PYTHON) scripts/build_rpm.py --out dist-rpm
+
+rpm-verify:
+	$(PYTHON) -m unittest tests.unit.test_distro_rpm tests.unit.test_packaging -v
+
+install-rpm:
+	$(PYTHON) scripts/build_rpm.py --install-root $(DESTDIR)
+
 clean:
 	find . -type d -name __pycache__ -prune -exec rm -rf {} +
-	rm -rf frontend/dist .pytest_cache dist-deb
+	rm -rf frontend/dist .pytest_cache dist-deb dist-rpm

@@ -114,11 +114,12 @@ class AgentEnvParsingTest(unittest.TestCase):
 
     def test_valid_configs_override_merges_with_defaults(self):
         from backend.app.agent.core.config import AgentSettings
+        from backend.app.core.distro import default_config_paths
 
         with patch.dict(os.environ, {"DASHER_AGENT_CONFIGS": '{"kea": "/tmp/x.conf"}'}):
             settings = AgentSettings()
             self.assertEqual(settings.config_paths["kea"], "/tmp/x.conf")
-            self.assertEqual(settings.config_paths["bind9"], "/etc/bind/named.conf")
+            self.assertEqual(settings.config_paths["bind9"], default_config_paths(settings.distro_family)["bind9"])
 
     def test_uid_typo_raises(self):
         from backend.app.agent.core.config import AgentSettings
