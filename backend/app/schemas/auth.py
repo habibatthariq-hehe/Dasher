@@ -139,7 +139,9 @@ class SettingsUpdate(BaseModel):
     @field_validator("key")
     @classmethod
     def key_not_secret(cls, value: str) -> str:
-        lowered = value.lower()
+        lowered = value.strip().lower()
+        if lowered.startswith("wirerouter."):
+            raise ValueError("wirerouter.* settings are managed through the WireRouter settings endpoint")
         if any(part in lowered for part in ("password", "secret", "token", "api_key", "apikey", "private_key")):
             raise ValueError("settings cannot store secrets")
         return value

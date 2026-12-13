@@ -1,5 +1,6 @@
 import os
 import tempfile
+import threading
 import unittest
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
@@ -63,6 +64,12 @@ class AuthSecurityTest(SecurityTestBase):
     def test_bad_passwords_rejected(self):
         response = self.session.post(
             "/api/v1/auth/login", json={"username": "admin", "password": "WrongPass123"}
+        )
+        self.assertEqual(response.status_code, 401)
+
+    def test_unknown_user_rejected(self):
+        response = self.session.post(
+            "/api/v1/auth/login", json={"username": "ghostuser", "password": "WrongPass123"}
         )
         self.assertEqual(response.status_code, 401)
 
@@ -130,6 +137,16 @@ class RBACSecurityTest(SecurityTestBase):
 
 
 class CSSecurityTest(SecurityTestBase):
+    def test_wirerouter_settings_key_rejected_on_generic_endpoint(self):
+        client = self.login("admin", "AdminPass123")
+        csrf = client.cookies.get("dasher_csrf")
+        response = client.patch(
+            "/api/v1/settings",
+            json={"key": "wirerouter.dns_forwarders", "value": {"forwarders": ["1.1.1.1"]}},
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(response.status_code, 422)
+
     def test_csrf_required_for_mutations(self):
         client = self.login("admin", "AdminPass123")
         response = client.patch("/api/v1/settings", json={"key": "k", "value": {"v": 1}})
@@ -223,6 +240,49 @@ class ApiTokenSecurityTest(SecurityTestBase):
             401,
         )
 
+    def test_password_change_revokes_api_tokens(self):
+        db = SessionLocal()
+        try:
+            if db.query(User).filter(User.username == "tokenadmin").first() is None:
+                create_user(db, "tokenadmin", "TokenAdmin123", "Administrator")
+        finally:
+            db.close()
+        client = TestClient(main_module.app)
+        login = client.post(
+            "/api/v1/auth/login", json={"username": "tokenadmin", "password": "TokenAdmin123"}
+        )
+        self.assertEqual(login.status_code, 200, login.text)
+        csrf = client.cookies.get("dasher_csrf")
+        created = client.post(
+            "/api/v1/auth/tokens",
+            json={"name": "automation", "scopes": ["admin"]},
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(created.status_code, 201, created.text)
+        headers = {"Authorization": f"Bearer {created.json()['token']}"}
+        self.assertEqual(TestClient(main_module.app).get("/api/v1/auth/me", headers=headers).status_code, 200)
+
+        csrf = client.cookies.get("dasher_csrf")
+        changed = client.post(
+            "/api/v1/auth/change-password",
+            json={"current_password": "TokenAdmin123", "new_password": "TokenAdminNew456"},
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(changed.status_code, 200, changed.text)
+        self.assertEqual(
+            TestClient(main_module.app).get("/api/v1/auth/me", headers=headers).status_code, 401
+        )
+
+    def test_cookie_mutation_with_bearer_still_requires_csrf(self):
+        created = self.create_token(["admin"])
+        headers = {"Authorization": f"Bearer {created['token']}"}
+        response = self.session.post(
+            "/api/v1/auth/tokens",
+            json={"name": "second", "scopes": ["read"]},
+            headers=headers,
+        )
+        self.assertEqual(response.status_code, 403)
+
     def test_secret_settings_key_rejected(self):
         csrf = self.session.cookies.get("dasher_csrf")
         response = self.session.patch(
@@ -231,3 +291,102 @@ class ApiTokenSecurityTest(SecurityTestBase):
             headers={"X-CSRF-Token": csrf},
         )
         self.assertEqual(response.status_code, 422)
+
+
+class BootstrapRaceSecurityTest(unittest.TestCase):
+    """Concurrent first-admin bootstrap must create exactly one admin."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tempdir = tempfile.TemporaryDirectory()
+        cls.db_path = Path(cls.tempdir.name) / "bootstrap.db"
+        cls.original_db = os.environ.get("DASHER_DB_PATH")
+        os.environ["DASHER_DB_PATH"] = str(cls.db_path)
+        import backend.app.core.config as core_config
+
+        core_config.settings = replace(core_config.settings, db_path=str(cls.db_path))
+        reset_engine()
+        init_database()
+        login_limiter.clear()
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls.original_db is None:
+            os.environ.pop("DASHER_DB_PATH", None)
+        else:
+            os.environ["DASHER_DB_PATH"] = cls.original_db
+        import backend.app.core.config as core_config
+
+        core_config.settings = replace(core_config.settings, db_path=cls.original_db or "Dasher.db")
+        reset_engine()
+        cls.tempdir.cleanup()
+
+    def test_concurrent_bootstrap_creates_single_admin(self):
+        barrier = threading.Barrier(2)
+        results = []
+
+        def attempt(username):
+            client = TestClient(main_module.app)
+            barrier.wait(timeout=10)
+            response = client.post(
+                "/api/v1/auth/bootstrap",
+                json={"username": username, "password": "Bootstrap123"},
+            )
+            results.append((username, response.status_code))
+
+        threads = [
+            threading.Thread(target=attempt, args=(name,))
+            for name in ("firstadmin", "secondadmin")
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=30)
+
+        self.assertEqual(sorted(code for _, code in results), [200, 409], results)
+        db = SessionLocal()
+        try:
+            users = db.query(User).all()
+            self.assertEqual(len(users), 1)
+            self.assertEqual(users[0].role, "Administrator")
+        finally:
+            db.close()
+
+
+class PasswordHashBoundsTest(unittest.TestCase):
+    def test_low_iteration_pbkdf2_hash_rejected(self):
+        import hashlib
+
+        from backend.app.security import verify_password
+
+        salt = bytes(range(16))
+        digest = hashlib.pbkdf2_hmac("sha256", b"Correct1234", salt, 1000)
+        stored = f"pbkdf2_sha256$1000${salt.hex()}${digest.hex()}"
+        self.assertFalse(verify_password(stored, "Correct1234"))
+
+    def test_low_cost_argon2_hash_rejected(self):
+        try:
+            from argon2 import PasswordHasher
+        except ImportError:
+            self.skipTest("argon2-cffi not installed")
+        from backend.app.security import verify_password
+
+        weak = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1).hash("Correct1234")
+        self.assertFalse(verify_password(weak, "Correct1234"))
+
+    def test_create_user_rejects_unknown_role(self):
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import sessionmaker
+
+        from backend.app.core.database import Base
+        from backend.app.security import create_user as _create_user
+
+        engine = create_engine("sqlite://")
+        Base.metadata.create_all(engine)
+        db = sessionmaker(bind=engine)()
+        try:
+            with self.assertRaises(ValueError):
+                _create_user(db, "roleprobe", "RoleProbe123", "SuperUser")
+        finally:
+            db.close()
+            engine.dispose()

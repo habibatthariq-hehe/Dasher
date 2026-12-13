@@ -1,0 +1,17 @@
+digraph VarsAndAuth {
+  rankdir=TB;
+  node [shape=box, style=rounded];
+  Backend [label="Unprivileged backend (dasher user)\nONLY writer of SQLite"];
+  DB [label="SQLite: users, sessions (token_hash),\napi_tokens (token_hash), operations,\naudit_logs, settings (no secret keys),\nservers, service_instances, backups"];
+  Agent [label="Root agent\nONLY writer of native configs"];
+  Native [label="Native configs (authoritative):\n/etc/kea, dhcpd.conf, /etc/bind,\n/etc/wireguard, nftables dasher_wg\ndasher_host, sysctl, systemd drop-ins"];
+  Tx [label="Transaction engine\nCREATED > VALIDATING > PREVIEW_READY\n> BACKUP_CREATED > APPLYING > VERIFYING\n> SUCCEEDED | ROLLING_BACK > ROLLED_BACK\n| RECOVERY_REQUIRED (transaction.py:27)"];
+  Secrets [label="Secrets: password hashes only in DB;\nWireGuard private keys never leave agent;\nclient profile key returned once, not stored;\ncomparisons via hmac/secrets.compare_digest"];
+
+  Backend -> DB;
+  Agent -> Native;
+  Backend -> Tx [label="stages candidate"];
+  Tx -> Agent [label="apply/rollback"];
+  Agent -> Secrets;
+  Backend -> Secrets;
+}

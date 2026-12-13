@@ -113,6 +113,79 @@ class DasherAdminCliTest(unittest.TestCase):
         self.assertEqual(login_with("OldPass12345").status_code, 401)
         self.assertEqual(login_with("NewPass12345").status_code, 200)
 
+    def test_reset_password_revokes_api_tokens(self):
+        from fastapi.testclient import TestClient
+
+        import backend.app.core.config as core_config
+        from backend.app.core.database import init_database, reset_engine
+        from backend.app.main import app
+
+        created = self.run_cli("create-user", "gina", "--role", "Administrator", "--password", "OldPass12345")
+        self.assertEqual(created.returncode, 0, created.stderr)
+
+        os.environ["DASHER_DB_PATH"] = str(self.db_path)
+        core_config.settings = _replace(core_config.settings, db_path=str(self.db_path))
+        reset_engine()
+        init_database()
+        client = TestClient(app)
+        login = client.post("/api/v1/auth/login", json={"username": "gina", "password": "OldPass12345"})
+        self.assertEqual(login.status_code, 200, login.text)
+        csrf = client.cookies.get("dasher_csrf")
+        token_response = client.post(
+            "/api/v1/auth/tokens",
+            json={"name": "automation", "scopes": ["admin"]},
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(token_response.status_code, 201, token_response.text)
+        headers = {"Authorization": f"Bearer {token_response.json()['token']}"}
+        self.assertEqual(TestClient(app).get("/api/v1/auth/me", headers=headers).status_code, 200)
+
+        reset = self.run_cli("reset-password", "gina", "--password", "NewPass12345")
+        self.assertEqual(reset.returncode, 0, reset.stderr)
+
+        self.assertEqual(TestClient(app).get("/api/v1/auth/me", headers=headers).status_code, 401)
+
+    def test_deactivate_user_revokes_sessions_and_tokens(self):
+        from fastapi.testclient import TestClient
+
+        import backend.app.core.config as core_config
+        from backend.app.core.database import init_database, reset_engine
+        from backend.app.main import app
+
+        created = self.run_cli("create-user", "henry", "--role", "Administrator", "--password", "OldPass12345")
+        self.assertEqual(created.returncode, 0, created.stderr)
+
+        os.environ["DASHER_DB_PATH"] = str(self.db_path)
+        core_config.settings = _replace(core_config.settings, db_path=str(self.db_path))
+        reset_engine()
+        init_database()
+        client = TestClient(app)
+        login = client.post("/api/v1/auth/login", json={"username": "henry", "password": "OldPass12345"})
+        self.assertEqual(login.status_code, 200, login.text)
+        self.assertEqual(client.get("/api/v1/auth/me").status_code, 200)
+        csrf = client.cookies.get("dasher_csrf")
+        token_response = client.post(
+            "/api/v1/auth/tokens",
+            json={"name": "automation", "scopes": ["admin"]},
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(token_response.status_code, 201, token_response.text)
+        headers = {"Authorization": f"Bearer {token_response.json()['token']}"}
+        self.assertEqual(TestClient(app).get("/api/v1/auth/me", headers=headers).status_code, 200)
+
+        result = self.run_cli("deactivate-user", "henry")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("henry", result.stdout)
+
+        self.assertEqual(client.get("/api/v1/auth/me").status_code, 401)
+        self.assertEqual(TestClient(app).get("/api/v1/auth/me", headers=headers).status_code, 401)
+        relogin = TestClient(app).post(
+            "/api/v1/auth/login", json={"username": "henry", "password": "OldPass12345"}
+        )
+        self.assertEqual(relogin.status_code, 403)
+        listed = self.run_cli("list-users")
+        self.assertIn("henry\tAdministrator\tfalse", listed.stdout)
+
 
 class BindAddressCliTest(unittest.TestCase):
     def setUp(self):
@@ -360,6 +433,11 @@ class BackupCliTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((offhost / self.archive.name).is_file())
         self.assertIn("Off-host copy sent", result.stdout)
+
+    def test_backup_copy_to_rejects_option_like_target(self):
+        result = self.run_cli("backup", str(self.archive), "--copy-to", "-eProxyCommand=id")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--copy-to", result.stderr)
 
     def test_backup_keep_prunes_oldest(self):
         directory = self.root / "retained"

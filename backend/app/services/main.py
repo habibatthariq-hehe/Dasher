@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session as ORMSession
 from ..core.database import get_db
 from ..models import User
 from ..schemas import UserLogin, UserOut
-from ..security import get_current_user, issue_session, revoke_session, verify_password
+from ..security import DUMMY_PASSWORD_HASH, get_current_user, issue_session, revoke_session, verify_password
 
 bearer = HTTPBearer()
 
@@ -14,7 +14,8 @@ router = APIRouter(prefix="/services")
 
 def authenticate(db: ORMSession, username: str, password: str) -> User:
     user = db.query(User).filter(User.username == username).first()
-    if user is None or not verify_password(user.password_hash, password):
+    stored_hash = user.password_hash if user is not None else DUMMY_PASSWORD_HASH
+    if user is None or not verify_password(stored_hash, password):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Inactive user")

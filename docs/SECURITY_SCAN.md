@@ -9,13 +9,13 @@ frontend production dependencies.
 
 ## Tools and results
 
-Latest re-run (2026-12-11, after the constant-time token fix): bandit exits 0 against
-`bandit-baseline.json` (0 High, the same 11 Medium, 58 Low); pip-audit (runtime and dev) and
+Latest re-run (2026-12-13, after the Low/Info fix round): bandit exits 0 against
+`bandit-baseline.json` (0 High, the same 11 Medium, 63 Low); pip-audit (runtime and dev) and
 npm audit report no known vulnerabilities.
 
 | Tool | Command | Result |
 |---|---|---|
-| bandit 1.9.4 | `python -m bandit -r backend/app scripts -q` | 0 High, 11 Medium, 58 Low |
+| bandit 1.9.4 | `python -m bandit -r backend/app scripts -q` | 0 High, 11 Medium, 63 Low |
 | pip-audit | `python -m pip_audit --requirement backend/requirements.txt` | No known vulnerabilities |
 | pip-audit (dev) | `python -m pip_audit --requirement backend/requirements-dev.txt` | No known vulnerabilities |
 | npm audit | `cd frontend && npm audit --omit=dev` | 0 vulnerabilities |
@@ -54,7 +54,7 @@ npm audit report no known vulnerabilities.
 
 ## Low findings
 
-The 58 Low findings are the usual `B603`/`B607` (subprocess with argument arrays, resolved executables)
+The 63 Low findings are the usual `B603`/`B607` (subprocess with argument arrays, resolved executables)
 and `B110`/`B112` (broad `except` around best-effort cleanup) patterns. Subprocess calls pass fixed
 executables with argument arrays and timeouts, never a shell (`shell=True` appears nowhere), which is a
 documented project principle. Broad excepts are used only for non-fatal cleanup paths.

@@ -1,6 +1,15 @@
 import asyncio
 import os
+import tempfile
+import threading
 import uuid
+from contextlib import contextmanager
+from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-Unix fallback
+    fcntl = None
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.orm import Session as ORMSession
@@ -33,6 +42,7 @@ from ...schemas import (
     ZoneUpdate,
 )
 from ...security import (
+    DUMMY_PASSWORD_HASH,
     clear_auth_cookies,
     create_user,
     get_current_user,
@@ -47,6 +57,7 @@ from ...security import (
     purge_expired_sessions,
     record_audit,
     require_roles,
+    revoke_all_api_tokens,
     revoke_all_sessions,
     revoke_api_token,
     revoke_session,
@@ -90,6 +101,36 @@ def _token_out(user: User) -> dict:
     return {"access_token": "", "token_type": "cookie", "user": _user_out(user)}
 
 
+_bootstrap_thread_lock = threading.Lock()
+
+
+@contextmanager
+def _bootstrap_guard(db: ORMSession):
+    """Serialize the count-check plus first-admin insert across threads and processes."""
+    with _bootstrap_thread_lock:
+        try:
+            database = str(db.get_bind().url.database or "")
+        except Exception:
+            database = ""
+        if database and database != ":memory:":
+            lock_path = Path(f"{database}.bootstrap.lock")
+        else:
+            lock_path = Path(tempfile.gettempdir()) / "dasher-bootstrap.lock"
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        handle = open(lock_path, "a+")
+        try:
+            if fcntl is not None:
+                fcntl.flock(handle, fcntl.LOCK_EX)
+            yield
+        finally:
+            if fcntl is not None:
+                try:
+                    fcntl.flock(handle, fcntl.LOCK_UN)
+                except OSError:
+                    pass
+            handle.close()
+
+
 @router.get("/auth/status")
 async def auth_status(db: ORMSession = Depends(get_db)):
     return {"bootstrap_required": db.query(User).count() == 0}
@@ -103,14 +144,15 @@ async def bootstrap(
     db: ORMSession = Depends(get_db),
 ):
     _rate_limit(request, "bootstrap", payload.username)
-    if db.query(User).count() > 0:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Administrator already initialized")
-    admin = create_user(db, payload.username, payload.password, "Administrator")
-    token = issue_session(db, admin.id)
-    login_limiter.reset(f"bootstrap:{_client_ip(request)}:{payload.username}")
-    record_audit(db, "auth.bootstrap", payload.username, "success", request, admin.id)
-    set_auth_cookies(response, token)
-    return _token_out(admin)
+    with _bootstrap_guard(db):
+        if db.query(User).count() > 0:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Administrator already initialized")
+        admin = create_user(db, payload.username, payload.password, "Administrator")
+        token = issue_session(db, admin.id)
+        login_limiter.reset(f"bootstrap:{_client_ip(request)}:{payload.username}")
+        record_audit(db, "auth.bootstrap", payload.username, "success", request, admin.id)
+        set_auth_cookies(response, token)
+        return _token_out(admin)
 
 
 @router.post("/auth/login", response_model=TokenOut)
@@ -131,7 +173,8 @@ async def login(
         )
 
     user = db.query(User).filter(User.username == username).first()
-    if user is None or not verify_password(user.password_hash, payload.password):
+    stored_hash = user.password_hash if user is not None else DUMMY_PASSWORD_HASH
+    if user is None or not verify_password(stored_hash, payload.password):
         login_limiter.record(key)
         record_audit(db, "auth.login", username, "failed", request, user.id if user is not None else None)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
@@ -220,7 +263,9 @@ async def change_password(
     if verify_password(user.password_hash, payload.new_password):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="New password must differ")
     user.password_hash = hash_password(payload.new_password)
+    db.commit()
     revoke_all_sessions(db, user.id)
+    revoke_all_api_tokens(db, user.id)
     record_audit(db, "auth.password.change", user.username, "success", request, user.id)
     clear_auth_cookies(response)
     return {"status": "password_changed"}
@@ -841,7 +886,7 @@ async def update_dns_zone(
 
 
 @router.get("/dns/zones/{identifier}/adoption-token")
-async def zone_adoption_token(identifier: str, user: User = Depends(get_current_user)):
+async def zone_adoption_token(identifier: str, user: User = Depends(require_roles("Administrator"))):
     try:
         return await asyncio.to_thread(call_agent,"dns.bind9.adoption.token", {"action": "zone", "target": identifier})
     except AgentError as exc:
@@ -910,7 +955,7 @@ async def record_adoption_token(
     identifier: str,
     zone: str,
     record_type: str = 'A',
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_roles("Administrator", "Operator")),
 ):
     target = f"{zone}:{identifier}:{record_type.upper()}"
     try:

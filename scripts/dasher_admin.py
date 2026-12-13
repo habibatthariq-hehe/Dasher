@@ -72,7 +72,14 @@ def _backend():
     from backend.app.core.database import SessionLocal, init_database
     from backend.app.models import User
     from backend.app.schemas.auth import Password, Username
-    from backend.app.security import create_user, hash_password, normalize_username, record_audit, revoke_all_sessions
+    from backend.app.security import (
+        create_user,
+        hash_password,
+        normalize_username,
+        record_audit,
+        revoke_all_api_tokens,
+        revoke_all_sessions,
+    )
 
     return {
         "SessionLocal": SessionLocal,
@@ -83,6 +90,7 @@ def _backend():
         "normalize_username": normalize_username,
         "record_audit": record_audit,
         "revoke_all_sessions": revoke_all_sessions,
+        "revoke_all_api_tokens": revoke_all_api_tokens,
         "username_adapter": TypeAdapter(Username),
         "password_adapter": TypeAdapter(Password),
     }
@@ -134,8 +142,9 @@ def _cmd_reset_password(backend, db, args) -> int:
     user.password_hash = backend["hash_password"](password)
     db.commit()
     backend["revoke_all_sessions"](db, user.id)
+    backend["revoke_all_api_tokens"](db, user.id)
     backend["record_audit"](db, "auth.admin_reset_password", user.username, "success", None, user.id)
-    print(f"Password reset for user '{user.username}'. Existing sessions were revoked.")
+    print(f"Password reset for user '{user.username}'. Existing sessions and API tokens were revoked.")
     return 0
 
 
@@ -160,6 +169,20 @@ def _cmd_set_role(backend, db, args) -> int:
     db.commit()
     backend["record_audit"](db, "auth.admin_set_role", user.username, f"role:{args.role}", None, user.id)
     print(f"User '{user.username}' role set to {args.role}.")
+    return 0
+
+
+def _cmd_deactivate_user(backend, db, args) -> int:
+    user = _find_user(backend, db, args.username)
+    if user is None:
+        print(f"error: user '{args.username}' not found; run 'dasher-admin list-users' first", file=sys.stderr)
+        return 2
+    user.is_active = False
+    db.commit()
+    backend["revoke_all_sessions"](db, user.id)
+    backend["revoke_all_api_tokens"](db, user.id)
+    backend["record_audit"](db, "auth.admin_deactivate_user", user.username, "success", None, user.id)
+    print(f"User '{user.username}' deactivated. Existing sessions and API tokens were revoked.")
     return 0
 
 
@@ -549,6 +572,8 @@ def _systemctl_call(args: list[str]) -> bool:
 
 
 def _offhost_copy(source: Path, target: str) -> None:
+    if target.startswith("-"):
+        raise ValueError("--copy-to target must not start with '-'")
     remote = ":" in target or target.startswith(("ssh://", "rsync://"))
     if not remote:
         destination = Path(target).expanduser()
@@ -713,7 +738,7 @@ def _cmd_backup(backend, db, args) -> int:
     if args.copy_to:
         try:
             _offhost_copy(destination, args.copy_to)
-        except (OSError, subprocess.SubprocessError) as exc:
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
             print(f"error: local backup kept, but off-host copy failed: {exc}", file=sys.stderr)
             return 2
         print(f"Off-host copy sent to {args.copy_to}.")
@@ -942,6 +967,10 @@ def build_parser() -> argparse.ArgumentParser:
     set_role.add_argument("username")
     set_role.add_argument("role", choices=ROLES)
     set_role.set_defaults(func=_cmd_set_role)
+
+    deactivate = sub.add_parser("deactivate-user", help="deactivate a user and revoke their sessions and API tokens")
+    deactivate.add_argument("username")
+    deactivate.set_defaults(func=_cmd_deactivate_user)
 
     bind = sub.add_parser("bind-address", help="show or change the backend listen address (terminal recovery)")
     bind_sub = bind.add_subparsers(dest="bind_action")

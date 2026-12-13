@@ -957,10 +957,10 @@
       "test_name": "hardcoded_bind_all_interfaces"
     },
     {
-      "code": "118         app,\n119         host=os.getenv(\"DASHER_BIND_HOST\", \"0.0.0.0\"),\n120         port=int(os.getenv(\"DASHER_BIND_PORT\", \"8000\")),\n",
-      "col_offset": 43,
-      "end_col_offset": 52,
-      "filename": "backend/app/main.py",
+      "code": "49     csrf_header: str = \"X-CSRF-Token\"\n50     bind_host: str = os.getenv(\"DASHER_BIND_HOST\", \"0.0.0.0\")\n51     bind_port: int = field(default_factory=lambda: _int_env(\"DASHER_BIND_PORT\", 8000, minimum=1))\n",
+      "col_offset": 51,
+      "end_col_offset": 60,
+      "filename": "backend/app/core/config.py",
       "issue_confidence": "MEDIUM",
       "issue_cwe": {
         "id": 605,
@@ -968,9 +968,9 @@
       },
       "issue_severity": "MEDIUM",
       "issue_text": "Possible binding to all interfaces.",
-      "line_number": 119,
+      "line_number": 50,
       "line_range": [
-        119
+        50
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b104_hardcoded_bind_all_interfaces.html",
       "test_id": "B104",

@@ -358,7 +358,9 @@ def dispatch_bind9(settings: AgentSettings, request: AgentRequest) -> dict:
         action = str(parameters.get("action", "add"))
         if action == "delete":
             target = f"{zone}:{name}:{rtype}"
-            bind9_zone.verify_adoption("record", target, str(parameters.get("adoption_token", "")))
+            bind9_zone.verify_adoption(
+                "record", target, str(parameters.get("adoption_token", "")), bind9_zone._adoption_secret(settings)
+            )
         if action == "add":
             candidate = bind9_zone.add_record(content, zone, name, rtype, value)
         elif action == "update":
@@ -410,12 +412,15 @@ def dispatch_bind9(settings: AgentSettings, request: AgentRequest) -> dict:
     if operation == "dns.bind9.adoption.token":
         action = str(parameters["action"])
         target = str(parameters["target"])
-        return {"action": action, "target": target, "token": bind9_zone.adoption_token(action, target)}
+        token = bind9_zone.adoption_token(action, target, bind9_zone._adoption_secret(settings))
+        return {"action": action, "target": target, "token": token}
     if operation == "dns.bind9.forwarders.set":
         return _set_forwarders(settings, parameters)
     if operation == "dns.bind9.zone.delete":
         zone = str(parameters["zone"])
-        bind9_zone.verify_adoption("zone", zone, str(parameters.get("adoption_token", "")))
+        bind9_zone.verify_adoption(
+            "zone", zone, str(parameters.get("adoption_token", "")), bind9_zone._adoption_secret(settings)
+        )
         zone_file = _zone_path(settings, zone)
         if not zone_file.is_file():
             raise ValueError("zone not found")

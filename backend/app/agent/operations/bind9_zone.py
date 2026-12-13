@@ -1,5 +1,10 @@
+import hashlib
+import hmac
 import ipaddress
+import os
 import re
+import secrets
+from pathlib import Path
 from typing import Any
 
 SUPPORTED_TYPES = {"A", "AAAA", "CNAME", "MX", "TXT", "NS", "PTR"}
@@ -157,14 +162,38 @@ def reverse_zone_name(network: str) -> str:
     return ".".join(reversed(octets)) + ".in-addr.arpa"
 
 
-def adoption_token(action: str, target: str) -> str:
-    """Deterministic confirmation token an operator must supply for destructive changes."""
-    import hashlib
+def _adoption_secret(settings: Any) -> bytes:
+    """Load (creating on first use) the agent-local HMAC secret for adoption tokens."""
+    path = Path(settings.backup_dir).parent / "adoption-secret.key"
+    try:
+        existing = path.read_bytes()
+        if len(existing) >= 16:
+            return existing
+    except OSError:
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    secret = secrets.token_bytes(32)
+    try:
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        return path.read_bytes()
+    with os.fdopen(descriptor, "wb") as handle:
+        handle.write(secret)
+    return secret
+
+
+def adoption_token(action: str, target: str, secret: bytes) -> str:
+    """Confirmation token an operator must supply for destructive changes.
+
+    Derived with HMAC from the agent-local secret, so the value cannot be
+    computed from public inputs alone.
+    """
     payload = f"dasher:bind9:{action}:{target}".encode("utf-8")
-    return hashlib.sha256(payload).hexdigest()[:16]
+    return hmac.new(secret, payload, hashlib.sha256).hexdigest()[:32]
 
 
-def verify_adoption(action: str, target: str, token: str) -> None:
-    import hmac
-    if not token or not hmac.compare_digest(token.encode(), adoption_token(action, target).encode()):
+def verify_adoption(action: str, target: str, token: str, secret: bytes) -> None:
+    if not token or not hmac.compare_digest(
+        token.encode(), adoption_token(action, target, secret).encode()
+    ):
         raise ValueError("invalid adoption token; explicit confirmation required")

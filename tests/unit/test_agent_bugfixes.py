@@ -96,7 +96,7 @@ class AgentBugfixesTest(unittest.TestCase):
                     AgentRequest(operation="dns.bind9.zone.apply", request_id="r4", parameters={"zone": "example.com", "candidate_id": "../evil"}),
                 )
 
-            token = bind9_zone.adoption_token("zone", "example.com")
+            token = bind9_zone.adoption_token("zone", "example.com", bind9_zone._adoption_secret(settings))
             res = bind9.dispatch_bind9(
                 settings,
                 AgentRequest(operation="dns.bind9.zone.delete", request_id="r5", parameters={"zone": "example.com", "adoption_token": token}),
@@ -145,9 +145,10 @@ class AgentBugfixesTest(unittest.TestCase):
             self.assertEqual(len(ops), 1)
             self.assertIn("state", ops[0])
 
-    def test_json_list_env_invalid_fallback(self):
+    def test_json_list_env_invalid_raises(self):
         with patch.dict(os.environ, {"DASHER_AGENT_UNITS": "not-json"}):
-            self.assertEqual(_json_list_env("DASHER_AGENT_UNITS", ["a.service"]), ["a.service"])
+            with self.assertRaises(ValueError):
+                _json_list_env("DASHER_AGENT_UNITS", ["a.service"])
 
     def test_audit_logs_actual_operation_on_error(self):
         with tempfile.TemporaryDirectory() as tmp:

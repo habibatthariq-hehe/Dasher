@@ -1,0 +1,24 @@
+digraph Inheritance {
+  rankdir=TB;
+  node [shape=box, style=rounded];
+  Base [label="Base (DeclarativeBase)\nbackend/app/core/database.py:17"];
+  BaseModel [label="pydantic BaseModel"];
+  ServiceAdapter [label="ServiceAdapter (ABC)\nagent/ipc/operations/adapters/base.py:78"];
+  Kea [label="KeaDHCPServiceAdapter"];
+  ISC [label="ISCDHCPServiceAdapter"];
+  BIND9 [label="BIND9DNSServiceAdapter"];
+  Systemd [label="SystemdServiceAdapter"];
+  Models [label="SQLAlchemy models (9)\nUser, Session, ApiToken, ServiceInstance,\nConfigBackup, Operation, AuditLog,\nSettingsRecord, Server"];
+  Schemas [label="API and adapter schemas\n(BaseModel subclasses)"];
+  OpState [label="OperationState (str, Enum)\ntransaction.py:27"];
+  AgentError [label="AgentError (Exception)\nprotocol.py:7"];
+
+  Base -> Models;
+  BaseModel -> Schemas;
+  ServiceAdapter -> Kea;
+  ServiceAdapter -> ISC;
+  ServiceAdapter -> BIND9;
+  ServiceAdapter -> Systemd;
+  Kea -> Schemas [label="uses"];
+  BIND9 -> Schemas [label="uses"];
+}

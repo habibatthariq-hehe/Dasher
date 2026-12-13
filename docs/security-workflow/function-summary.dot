@@ -1,0 +1,17 @@
+digraph FunctionSummary {
+  rankdir=LR;
+  node [shape=box, style=rounded];
+  Browser [label="Browser (untrusted)", shape=ellipse];
+  API [label="FastAPI /api/v1\nRBAC: Administrator / Operator / Viewer\nCSRF on mutations, rate-limited login"];
+  Allowlist [label="Agent allowlist: 62 operations\nALLOWED_OPERATIONS\nprotocol.py:13"];
+  Agent [label="Root agent (UDS, 0660)\nSO_PEERCRED check server.py:117\nHandlers dispatch only allowlisted ops"];
+  Remote [label="Remote server agent via SSH\nStrictHostKeyChecking=yes, pinned\nper-server known_hosts\nremote_agent.py:25"];
+  System [label="Kea / ISC DHCP, BIND9, WireGuard\nnftables, sysctl, systemd\nfixed executables, argv arrays, timeouts"];
+
+  Browser -> API;
+  API -> Allowlist;
+  Allowlist -> Agent;
+  API -> Remote [label="per-server routing"];
+  Remote -> Agent;
+  Agent -> System;
+}

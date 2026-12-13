@@ -27,6 +27,14 @@ except ImportError:
     logger.warning("argon2-cffi is not installed; falling back to PBKDF2-SHA256 password hashing")
 
 PBKDF2_ITERATIONS = 600_000
+PBKDF2_MIN_ITERATIONS = 100_000
+PBKDF2_MAX_ITERATIONS = 10_000_000
+VALID_ROLES = frozenset({"Administrator", "Operator", "Viewer"})
+# Syntactically valid PBKDF2 hash verified for unknown usernames so login
+# timing does not reveal whether an account exists.
+DUMMY_PASSWORD_HASH = (
+    f"pbkdf2_sha256${PBKDF2_ITERATIONS}${'00' * 16}${'00' * 32}"
+)
 
 
 def utcnow():
@@ -45,20 +53,36 @@ def hash_password(password: str) -> str:
     return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${salt.hex()}${digest.hex()}"
 
 
+def _argon2_params_too_weak(stored: str) -> bool:
+    try:
+        parts = stored.split("$")
+        params = next(part for part in parts if part.startswith("m="))
+        values = dict(item.split("=", 1) for item in params.split(","))
+        return int(values["m"]) < 8192 or int(values["t"]) < 1
+    except (StopIteration, KeyError, ValueError):
+        return True
+
+
 def verify_password(stored: str, password: str) -> bool:
     if stored.startswith("$argon2"):
-        if _hasher is None:
+        if _hasher is None or _argon2_params_too_weak(stored):
             return False
         try:
             return _hasher.verify(stored, password)
         except (VerifyMismatchError, VerificationError):
             return False
     try:
-        algorithm, iterations, salt, digest = stored.split("$")
+        algorithm, iterations_text, salt, digest = stored.split("$")
         if algorithm != "pbkdf2_sha256":
             return False
+        iterations = int(iterations_text)
+        if not PBKDF2_MIN_ITERATIONS <= iterations <= PBKDF2_MAX_ITERATIONS:
+            return False
+        salt_bytes = bytes.fromhex(salt)
+        if len(salt_bytes) < 8:
+            return False
         candidate = hashlib.pbkdf2_hmac(
-            "sha256", password.encode(), bytes.fromhex(salt), int(iterations)
+            "sha256", password.encode(), salt_bytes, iterations
         )
         return hmac.compare_digest(candidate.hex(), digest)
     except (ValueError, TypeError):
@@ -70,6 +94,8 @@ def hash_token(token: str) -> str:
 
 
 def create_user(db: ORMSession, username: str, password: str, role: str = "Viewer") -> User:
+    if role not in VALID_ROLES:
+        raise ValueError(f"unknown role: {role!r}")
     user = User(
         username=normalize_username(username),
         password_hash=hash_password(password),
@@ -183,6 +209,19 @@ def list_api_tokens(db: ORMSession, user_id) -> list[ApiToken]:
     return db.query(ApiToken).filter(ApiToken.user_id == user_id).order_by(ApiToken.created_at.desc()).all()
 
 
+def revoke_all_api_tokens(db: ORMSession, user_id) -> int:
+    records = (
+        db.query(ApiToken)
+        .filter(ApiToken.user_id == user_id, ApiToken.revoked.is_(False))
+        .all()
+    )
+    for record in records:
+        record.revoked = True
+    if records:
+        db.commit()
+    return len(records)
+
+
 def revoke_api_token(db: ORMSession, user_id, token_id) -> bool:
     record = db.query(ApiToken).filter(ApiToken.id == token_id, ApiToken.user_id == user_id).first()
     if record is None:
@@ -272,19 +311,37 @@ def record_audit(
 
 class RateLimiter:
     def __init__(self, max_attempts: int, window_seconds: int):
+        if max_attempts < 1:
+            raise ValueError("max_attempts must be at least 1")
+        if window_seconds < 1:
+            raise ValueError("window_seconds must be at least 1")
         self.max_attempts = max_attempts
         self.window_seconds = window_seconds
         self._attempts: dict[str, list[float]] = {}
 
+    def _prune_expired(self, now: float | None = None) -> None:
+        moment = time.monotonic() if now is None else now
+        for key in list(self._attempts):
+            attempts = [t for t in self._attempts[key] if moment - t < self.window_seconds]
+            if attempts:
+                self._attempts[key] = attempts
+            else:
+                del self._attempts[key]
+
     def retry_after(self, key: str) -> int:
         now = time.monotonic()
         attempts = [moment for moment in self._attempts.get(key, []) if now - moment < self.window_seconds]
-        self._attempts[key] = attempts
+        if attempts:
+            self._attempts[key] = attempts
+        else:
+            self._attempts.pop(key, None)
         if len(attempts) < self.max_attempts:
             return 0
         return int(self.window_seconds - (now - attempts[0])) + 1
 
     def record(self, key: str) -> None:
+        if len(self._attempts) > 1024:
+            self._prune_expired()
         self._attempts.setdefault(key, []).append(time.monotonic())
 
     def reset(self, key: str) -> None:

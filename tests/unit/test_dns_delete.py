@@ -6,16 +6,32 @@ from tests.helpers import FIXTURES, IsolatedAgent
 
 
 class AdoptionTokenTest(unittest.TestCase):
+    SECRET = b"test-adoption-secret-material"
+
     def test_token_is_deterministic_and_scoped(self):
-        a = bind9_zone.adoption_token('zone', 'example.com')
-        self.assertEqual(a, bind9_zone.adoption_token('zone', 'example.com'))
-        self.assertNotEqual(a, bind9_zone.adoption_token('zone', 'other.com'))
-        self.assertNotEqual(a, bind9_zone.adoption_token('record', 'example.com'))
+        a = bind9_zone.adoption_token('zone', 'example.com', self.SECRET)
+        self.assertEqual(a, bind9_zone.adoption_token('zone', 'example.com', self.SECRET))
+        self.assertNotEqual(a, bind9_zone.adoption_token('zone', 'other.com', self.SECRET))
+        self.assertNotEqual(a, bind9_zone.adoption_token('record', 'example.com', self.SECRET))
 
     def test_wrong_token_rejected(self):
         with self.assertRaises(ValueError):
-            bind9_zone.verify_adoption('zone', 'example.com', 'wrong')
-        bind9_zone.verify_adoption('zone', 'example.com', bind9_zone.adoption_token('zone', 'example.com'))
+            bind9_zone.verify_adoption('zone', 'example.com', 'wrong', self.SECRET)
+        bind9_zone.verify_adoption(
+            'zone', 'example.com', bind9_zone.adoption_token('zone', 'example.com', self.SECRET), self.SECRET
+        )
+
+    def test_legacy_public_formula_token_rejected(self):
+        import hashlib
+
+        legacy = hashlib.sha256(b"dasher:bind9:zone:example.com").hexdigest()[:16]
+        with self.assertRaises(ValueError):
+            bind9_zone.verify_adoption('zone', 'example.com', legacy, self.SECRET)
+
+    def test_different_secret_produces_different_token(self):
+        a = bind9_zone.adoption_token('zone', 'example.com', self.SECRET)
+        b = bind9_zone.adoption_token('zone', 'example.com', b"another-secret-material")
+        self.assertNotEqual(a, b)
 
 
 class _DnsDeleteBase(unittest.TestCase):

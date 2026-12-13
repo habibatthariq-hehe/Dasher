@@ -1,3 +1,4 @@
+import logging
 import os
 import secrets
 from contextlib import asynccontextmanager
@@ -13,12 +14,21 @@ from .core.proxy import effective_scheme
 from .services import monitoring
 
 MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+_LOOPBACK_BINDS = {"127.0.0.1", "::1", "localhost"}
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     from .services.server_health import PingWorker
 
+    bind_host = settings.bind_host.strip()
+    if bind_host not in _LOOPBACK_BINDS and not settings.require_https:
+        logger.warning(
+            "Backend binds %s without HTTPS enforcement; restrict the bind "
+            "address or put the backend behind an HTTPS proxy for LAN exposure",
+            bind_host,
+        )
     init_database()
     worker = PingWorker()
     worker.start()
@@ -28,7 +38,7 @@ async def lifespan(app: FastAPI):
         worker.stop()
 
 
-_enable_docs = os.getenv("DASHER_ENABLE_DOCS", "true").lower() == "true"
+_enable_docs = os.getenv("DASHER_ENABLE_DOCS", "false").strip().lower() in {"true", "1", "yes", "on"}
 app = FastAPI(
     title="Dasher Manager",
     lifespan=lifespan,
@@ -47,8 +57,7 @@ async def security_middleware(request, call_next):
         return JSONResponse(status_code=403, content={"detail": "HTTPS required"})
 
     uses_cookie = bool(request.cookies.get(settings.session_cookie))
-    has_bearer = request.headers.get("authorization", "").lower().startswith("bearer ")
-    if request.method in MUTATING_METHODS and uses_cookie and not has_bearer:
+    if request.method in MUTATING_METHODS and uses_cookie:
         csrf_cookie = request.cookies.get(settings.csrf_cookie)
         csrf_header = request.headers.get(settings.csrf_header)
         # Compare bytes: compare_digest raises TypeError on non-ASCII str,
@@ -68,15 +77,41 @@ async def health():
     return {"status": "ok"}
 
 
+def _metrics_gate(request: Request) -> JSONResponse | None:
+    """Return an error response if metrics must not be served, else None."""
+    expected = os.getenv("DASHER_METRICS_TOKEN")
+    if expected is not None and expected == "":
+        return JSONResponse(status_code=503, content={"detail": "Metrics token is configured but empty"})
+    raw_enable = os.getenv("DASHER_ENABLE_METRICS")
+    enabled: bool | None = None
+    if raw_enable is not None:
+        value = raw_enable.strip().lower()
+        if value in {"true", "1", "yes", "on"}:
+            enabled = True
+        elif value in {"false", "0", "no", "off"}:
+            enabled = False
+        else:
+            return JSONResponse(status_code=503, content={"detail": "DASHER_ENABLE_METRICS is invalid"})
+    if enabled is False:
+        return JSONResponse(status_code=404, content={"detail": "Not found"})
+    if expected:
+        supplied = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+        if not secrets.compare_digest(supplied.encode(), expected.encode()):
+            return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
+        return None
+    if enabled is True:
+        return None
+    bind_host = settings.bind_host.strip()
+    if bind_host in _LOOPBACK_BINDS:
+        return None
+    return JSONResponse(status_code=404, content={"detail": "Not found"})
+
+
 @app.get("/metrics")
 async def metrics(request: Request):
-    if os.getenv("DASHER_ENABLE_METRICS", "true").lower() != "true":
-        return JSONResponse(status_code=404, content={"detail": "Not found"})
-    # optional token gate for LAN/VPN; no fabricated auth
-    expected = os.getenv("DASHER_METRICS_TOKEN")
-    supplied = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
-    if expected and not secrets.compare_digest(supplied.encode(), expected.encode()):
-        return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
+    gate = _metrics_gate(request)
+    if gate is not None:
+        return gate
     cpu = await monitoring.get_cpu()
     memory = monitoring.get_memory()
     disk = monitoring.get_disk()
@@ -129,6 +164,6 @@ if __name__ == "__main__":
     import uvicorn
     uvicorn.run(
         app,
-        host=os.getenv("DASHER_BIND_HOST", "0.0.0.0"),
-        port=int(os.getenv("DASHER_BIND_PORT", "8000")),
+        host=settings.bind_host,
+        port=settings.bind_port,
     )

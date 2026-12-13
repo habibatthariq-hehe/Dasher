@@ -3,6 +3,7 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
+from unittest.mock import patch
 
 DB_PATH = Path(tempfile.gettempdir()) / "dasher-unittest.db"
 DB_PATH.unlink(missing_ok=True)
@@ -13,6 +14,7 @@ from dataclasses import replace
 from fastapi.testclient import TestClient
 
 import backend.app.core.config as core_config
+import backend.app.main as main_module
 from backend.app.core.database import init_database, reset_engine
 from backend.app.main import app
 
@@ -70,7 +72,15 @@ class BackendSmokeTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
 
     def test_metrics_and_audit_logs(self):
-        metrics = self.client.get("/metrics")
+        original = main_module.settings
+        try:
+            main_module.settings = replace(original, bind_host="127.0.0.1")
+            with patch.dict(os.environ, {}):
+                os.environ.pop("DASHER_METRICS_TOKEN", None)
+                os.environ.pop("DASHER_ENABLE_METRICS", None)
+                metrics = self.client.get("/metrics")
+        finally:
+            main_module.settings = original
         self.assertEqual(metrics.status_code, 200)
         self.assertIn("dasher_cpu_percent", metrics.text)
 
@@ -102,6 +112,21 @@ class BackendSmokeTest(unittest.TestCase):
                 del os.environ["DASHER_METRICS_TOKEN"]
             else:
                 os.environ["DASHER_METRICS_TOKEN"] = previous
+
+    def test_metrics_empty_token_is_misconfigured(self):
+        with patch.dict(os.environ, {"DASHER_METRICS_TOKEN": ""}):
+            self.assertEqual(self.client.get("/metrics").status_code, 503)
+
+    def test_metrics_hidden_on_exposed_bind_without_token(self):
+        original = main_module.settings
+        try:
+            main_module.settings = replace(original, bind_host="0.0.0.0")
+            with patch.dict(os.environ, {}):
+                os.environ.pop("DASHER_METRICS_TOKEN", None)
+                os.environ.pop("DASHER_ENABLE_METRICS", None)
+                self.assertEqual(self.client.get("/metrics").status_code, 404)
+        finally:
+            main_module.settings = original
 
     def test_frontend_spa_fallback(self):
         with tempfile.TemporaryDirectory() as base:

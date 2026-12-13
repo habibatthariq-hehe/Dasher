@@ -236,6 +236,9 @@ export default function AdministrationPage() {
                 </label>
               ))}
             </div>
+            <p className="text-xs text-slate-400">
+              Write and admin scopes grant full API access at your role. Treat tokens like passwords.
+            </p>
             <Field label="Valid for (days)">
               <input type="number" min={1} max={365} className={inputClass} value={tokenDays} onChange={(event) => setTokenDays(Number(event.target.value))} />
             </Field>
