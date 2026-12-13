@@ -37,8 +37,15 @@ export default function DnsPage() {
     retry: false,
   });
   const activeZone = zone || zones.data?.zones?.[0]?.name || '';
+  const typedName = name.trim().replace(/\.$/, '');
+  const relativeTypedName =
+    activeZone && typedName.toLowerCase() === activeZone.toLowerCase()
+      ? '@'
+      : activeZone && typedName.toLowerCase().endsWith(`.${activeZone.toLowerCase()}`)
+        ? typedName.slice(0, -(activeZone.length + 1))
+        : typedName;
   const matchingRecords = (zoneData.data?.records ?? []).filter(
-    (record) => record.name.toLowerCase() === name.trim().toLowerCase().replace(/\.$/, '') && record.type === recordType,
+    (record) => record.name.toLowerCase() === relativeTypedName.toLowerCase() && record.type === recordType,
   );
 
   const previewMutation = useMutation({

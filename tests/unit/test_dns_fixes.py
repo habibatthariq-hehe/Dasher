@@ -467,5 +467,86 @@ class TransactionBindValidationTest(unittest.TestCase):
                 transaction.validate_content(settings, "bind9", 'zone "a.com" {\n type master;\n')
 
 
+class FqdnRecordNameTest(unittest.TestCase):
+    def test_validate_normalizes_in_zone_fqdn_to_relative(self):
+        self.assertEqual(bind9_zone.validate_record("ns1.lab.com", "A", "192.0.2.53", "lab.com")["name"], "ns1")
+        self.assertEqual(bind9_zone.validate_record("ns1.lab.com.", "A", "192.0.2.53", "lab.com")["name"], "ns1")
+        self.assertEqual(bind9_zone.validate_record("lab.com", "A", "192.0.2.53", "lab.com")["name"], "@")
+        self.assertEqual(bind9_zone.validate_record("other.net.", "A", "192.0.2.53", "lab.com")["name"], "other.net.")
+
+    def test_add_glue_by_fqdn_name(self):
+        content = "@ IN NS ns1.lab.com.\n"
+        added = bind9_zone.add_record(content, "lab.com", "ns1.lab.com", "A", "192.0.2.53")
+        self.assertIn("ns1 3600 IN A 192.0.2.53", added)
+
+    def test_delete_by_fqdn_name(self):
+        content = "@ IN NS ns1.lab.com.\nns1 IN A 192.0.2.53\n"
+        deleted = bind9_zone.delete_record(content, "lab.com", "ns1.lab.com", "A")
+        self.assertNotIn("192.0.2.53", deleted)
+
+
+class InitialZoneTrapTest(unittest.TestCase):
+    GLUE_ERROR = {
+        "available": True, "valid": False,
+        "message": "zone lab.com/IN: NS 'ns1.lab.com' has no address records (A or AAAA)\nzone lab.com/IN: not loaded due to errors.",
+    }
+
+    def _setup(self, base, with_glue=False):
+        settings, zone_dir, _conf = _settings(base)
+        glue = "ns1 IN A 192.0.2.53\n" if with_glue else ""
+        (zone_dir / "lab.com.zone").write_text(
+            f"$ORIGIN lab.com.\n@ IN SOA ns1.lab.com. hostmaster.lab.com. (\n 1 ; serial\n)\n@ IN NS ns1.lab.com.\n{glue}"
+        )
+        return settings
+
+    def test_add_other_record_to_fresh_ns_only_zone_relaxed(self):
+        with tempfile.TemporaryDirectory() as d:
+            settings = self._setup(d)
+            with patch.object(bind9, "_checkzone", return_value=dict(self.GLUE_ERROR)):
+                preview = bind9.dispatch_bind9(
+                    settings, _req("dns.bind9.zone.preview", zone="lab.com", name="www", record_type="A", value="192.0.2.10", action="add")
+                )
+            self.assertIn("www 3600 IN A 192.0.2.10", preview["preview"])
+
+    def test_established_zone_not_relaxed(self):
+        with tempfile.TemporaryDirectory() as d:
+            settings = self._setup(d, with_glue=True)
+            with patch.object(bind9, "_checkzone", return_value=dict(self.GLUE_ERROR)):
+                with self.assertRaises(ValueError):
+                    bind9.dispatch_bind9(
+                        settings, _req("dns.bind9.zone.preview", zone="lab.com", name="www", record_type="A", value="192.0.2.10", action="add")
+                    )
+
+
+class RootHintZoneTest(unittest.TestCase):
+    def _setup(self, base):
+        settings, zone_dir, conf = _settings(base)
+        hint = Path(base) / "root.hint"
+        hint.write_text("; root hints\n. IN NS a.root-servers.net.\n")
+        conf.write_text(
+            f'zone "." {{ type hint; file "{hint}"; }};\n'
+            'zone "lab.com" { type master; file "/etc/bind/zones/lab.com.zone"; };\n'
+        )
+        return settings, zone_dir, conf, hint
+
+    def test_root_and_hint_zones_not_listed(self):
+        with tempfile.TemporaryDirectory() as d:
+            settings, _zd, _conf, _hint = self._setup(d)
+            names = [z["name"] for z in bind9._list_zones(settings)]
+            self.assertNotIn(".", names)
+            self.assertIn("lab.com", names)
+
+    def test_root_zone_records_and_delete_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            settings, _zd, conf, hint = self._setup(d)
+            with self.assertRaises(ValueError):
+                bind9._zone_records(settings, ".")
+            token = bind9_zone.adoption_token("zone", ".", bind9_zone._adoption_secret(settings))
+            with self.assertRaises(ValueError):
+                bind9.dispatch_bind9(settings, _req("dns.bind9.zone.delete", zone=".", adoption_token=token))
+            self.assertTrue(hint.is_file())
+            self.assertIn('zone "."', conf.read_text())
+
+
 if __name__ == "__main__":
     unittest.main()

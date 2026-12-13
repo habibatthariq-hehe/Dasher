@@ -217,7 +217,9 @@ def _declared_zones(settings: AgentSettings) -> list[dict]:
                 start, end, name = payload  # type: ignore[misc]
                 file_match = re.search(r'\bfile\s+"((?:\\.|[^"\\])*)"\s*;', clean[start:end])
                 declared_file = _unescape_conf_string(file_match.group(1)) if file_match else None
-                results.append({"name": name, "file": declared_file, "source": str(path)})
+                type_match = re.search(r"\btype\s+([A-Za-z]+)\s*;", clean[start:end])
+                declared_type = type_match.group(1).lower() if type_match else None
+                results.append({"name": name, "file": declared_file, "source": str(path), "type": declared_type})
             else:
                 included = Path(str(payload))
                 if not included.is_absolute():
@@ -527,6 +529,8 @@ def _list_zones(settings: AgentSettings) -> list[dict]:
     zones: list[dict] = []
     seen: set[str] = set()
     for entry in _declared_zones(settings):
+        if entry["name"] == "." or entry.get("type") == "hint":
+            continue
         key = entry["name"].lower()
         if key in seen:
             continue
@@ -536,7 +540,7 @@ def _list_zones(settings: AgentSettings) -> list[dict]:
     if directory.is_dir():
         for path in sorted(directory.glob("*.zone")):
             name = path.stem
-            if not name or name.lower() in seen:
+            if not name or name == "." or name.lower() in seen:
                 continue
             seen.add(name.lower())
             zones.append({"name": name, "declared_in_named_conf": False})
@@ -544,6 +548,8 @@ def _list_zones(settings: AgentSettings) -> list[dict]:
 
 
 def _zone_records(settings: AgentSettings, zone: str) -> dict:
+    if zone.strip() == ".":
+        raise ValueError("the root hint zone '.' is not managed by Dasher")
     cleaned = _normalize_zone(zone)
     path = _effective_zone_path(settings, cleaned)
     if not path.is_file():
@@ -796,6 +802,33 @@ def _set_forwarders(settings: AgentSettings, parameters: dict) -> dict:
 _INITIAL_ZONE_ERROR_PATTERNS = ("has no address records", "has no NS records", "not loaded due to errors")
 
 
+def _zone_is_initial_zone(content: str, zone: str) -> bool:
+    """True while a zone still lacks its NS records or in-zone NS glue."""
+    parsed = bind9_zone.parse_zone(content)
+    records = parsed["records"]
+    glue_names = {
+        str(record["name"]).rstrip(".").lower()
+        for record in records
+        if str(record["type"]).upper() in ("A", "AAAA")
+    }
+    zone_clean = _normalize_zone(zone).lower()
+    has_ns = False
+    for record in records:
+        if str(record["type"]).upper() != "NS":
+            continue
+        has_ns = True
+        target = str(record["value"]).rstrip(".")
+        if target.lower() == zone_clean:
+            relative = "@"
+        elif target.lower().endswith(f".{zone_clean}"):
+            relative = target[: -(len(zone_clean) + 1)]
+        else:
+            continue  # external nameserver needs no glue in this zone
+        if relative.lower() not in glue_names:
+            return True
+    return not has_ns
+
+
 def _initial_zone_validation_ok(validation: dict) -> bool:
     """True when the only checkzone errors are missing-NS/glue errors.
 
@@ -835,7 +868,12 @@ def _rename_zone_suffix(token: str, old: str, new: str) -> str:
 
 
 def _rename_zone(settings: AgentSettings, parameters: dict) -> dict:
-    old = _normalize_zone(_str_param(parameters, "zone"))
+    old_raw = _str_param(parameters, "zone")
+    if old_raw.strip() == ".":
+        raise ValueError("the root hint zone '.' is not managed by Dasher")
+    old = _normalize_zone(old_raw)
+    if any(entry["name"].lower() == old.lower() and entry.get("type") == "hint" for entry in _declared_zones(settings)):
+        raise ValueError(f"zone '{old}' is a hint zone and is not managed by Dasher")
     new = _normalize_zone(_str_param(parameters, "new_zone"))
     _zone_path(settings, new)
     if old.lower() == new.lower():
@@ -979,10 +1017,11 @@ def dispatch_bind9(settings: AgentSettings, request: AgentRequest) -> dict:
             raise ValueError("unknown record action")
         validation = _checkzone(settings, zone, candidate)
         if not validation["valid"]:
-            if not path.is_file() and _initial_zone_validation_ok(validation):
+            if (not path.is_file() or _zone_is_initial_zone(content, zone)) and _initial_zone_validation_ok(validation):
                 validation = {**validation, "valid": True, "message": "initial zone: add the matching NS/glue record next; " + str(validation.get("message") or "")}
             else:
-                raise ValueError(f"zone validation failed: {validation['message']}")
+                hint = "; add the missing NS or glue A/AAAA record (for example ns1." + zone + ") to complete the zone" if _initial_zone_validation_ok(validation) else ""
+                raise ValueError(f"zone validation failed: {validation['message']}{hint}")
         base_serial = bind9_zone.parse_zone(content)["serial"] if path.is_file() else None
         staged = _stage_zone(settings, candidate, zone, base_serial)
         return {"candidate_id": staged, "zone": zone, "preview": candidate, "diff": unified_diff(content, candidate), "validation": validation}
@@ -991,10 +1030,13 @@ def dispatch_bind9(settings: AgentSettings, request: AgentRequest) -> dict:
         candidate_path, content, meta = _load_candidate(settings, zone, parameters.get("candidate_id"))
         validation = _checkzone(settings, zone, content)
         if not validation["valid"]:
-            if not _effective_zone_path(settings, zone).is_file() and _initial_zone_validation_ok(validation):
+            apply_zone_path = _effective_zone_path(settings, zone)
+            current_content = apply_zone_path.read_text(encoding="utf-8") if apply_zone_path.is_file() else ""
+            if (not apply_zone_path.is_file() or _zone_is_initial_zone(current_content, zone)) and _initial_zone_validation_ok(validation):
                 validation = {**validation, "valid": True, "message": "initial zone: add the matching NS/glue record next; " + str(validation.get("message") or "")}
             else:
-                raise ValueError(f"zone validation failed: {validation['message']}")
+                hint = "; add the missing NS or glue A/AAAA record (for example ns1." + zone + ") to complete the zone" if _initial_zone_validation_ok(validation) else ""
+                raise ValueError(f"zone validation failed: {validation['message']}{hint}")
         if parameters.get("dry_run"):
             return {"applied": False, "dry_run": True, "zone": zone, "preview": content, "validation": validation}
         result = _apply_zone(settings, zone, content)
@@ -1019,7 +1061,11 @@ def dispatch_bind9(settings: AgentSettings, request: AgentRequest) -> dict:
         return _set_forwarders(settings, parameters)
     if operation == "dns.bind9.zone.delete":
         raw_zone = _str_param(parameters, "zone")
+        if raw_zone.strip() == ".":
+            raise ValueError("the root hint zone '.' is not managed by Dasher and cannot be deleted")
         zone = _normalize_zone(raw_zone)
+        if any(entry["name"].lower() == zone.lower() and entry.get("type") == "hint" for entry in _declared_zones(settings)):
+            raise ValueError(f"zone '{zone}' is a hint zone and is not managed by Dasher")
         adoption_token = str(parameters.get("adoption_token", ""))
         bind9_zone.verify_adoption(
             "zone", raw_zone, adoption_token, bind9_zone._adoption_secret(settings)

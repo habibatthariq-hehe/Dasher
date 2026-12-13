@@ -212,7 +212,10 @@ class InitialZoneTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as base:
             settings = self._settings(base)
             Path(settings.zone_dir).mkdir(parents=True)
-            (Path(settings.zone_dir) / "test.local.zone").write_text("$ORIGIN test.local.\n@ IN SOA ns1 hostmaster ( 1 3600 600 86400 300 )\n")
+            (Path(settings.zone_dir) / "test.local.zone").write_text(
+                "$ORIGIN test.local.\n@ IN SOA ns1.test.local. hostmaster.test.local. ( 1 3600 600 86400 300 )\n"
+                "@ IN NS ns1.test.local.\nns1 IN A 192.0.2.1\n"
+            )
             with patch.object(bind9, "_checkzone", return_value=dict(glue_error)):
                 with self.assertRaises(ValueError):
                     bind9.dispatch_bind9(settings, AgentRequest(

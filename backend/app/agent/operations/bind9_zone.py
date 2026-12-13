@@ -52,12 +52,26 @@ def _require_absolute_target(value: str) -> str:
     return value
 
 
+def _normalize_record_name(name: str, zone: str) -> str:
+    if not zone:
+        return name
+    zone_clean = zone.strip().rstrip(".")
+    core = name[:-1] if name.endswith(".") else name
+    if core.lower() == zone_clean.lower():
+        return "@"
+    suffix = f".{zone_clean}"
+    if core.lower().endswith(suffix.lower()):
+        return core[: len(core) - len(suffix)]
+    return name
+
+
 def validate_record(name: str, record_type: str, value: str, zone: str = "") -> dict:
     record_type = record_type.strip().upper()
     if record_type not in SUPPORTED_TYPES:
         raise ValueError(f"unsupported record type: {record_type}")
     if not valid_dns_name(name):
         raise ValueError("invalid DNS name")
+    name = _normalize_record_name(name, zone)
     value = value.strip()
     if not value:
         raise ValueError("record value is empty")
@@ -427,10 +441,11 @@ def delete_record(content: str, zone: str, name: str, record_type: str, value: s
     if rtype not in SUPPORTED_TYPES:
         raise ValueError(f"unsupported record type: {rtype}")
     parsed = parse_zone(content)
+    normalized_name = _normalize_record_name(name, zone)
     matches = [
         idx
         for idx, existing in enumerate(parsed["records"])
-        if _name_key(existing["name"]) == _name_key(name)
+        if _name_key(existing["name"]) == _name_key(normalized_name)
         and str(existing["type"]).upper() == rtype
         and (not value or _value_key(rtype, existing["value"]) == _value_key(rtype, value))
     ]
