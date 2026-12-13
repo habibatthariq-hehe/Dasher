@@ -51,6 +51,10 @@ def make_source_tarball(target: Path) -> Path:
 
 
 def build(output: Path, root: Path) -> None:
+    # rpmbuild changes directory into its BUILD tree before running %prep,
+    # so relative --define values (the `make rpm` default `--out dist-rpm`)
+    # would resolve against the wrong directory. Pass absolute paths.
+    output = output.resolve()
     stage_rpm(root)
     output.mkdir(parents=True, exist_ok=True)
     rpmbuild = shutil.which("rpmbuild")

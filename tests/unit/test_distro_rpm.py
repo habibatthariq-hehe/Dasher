@@ -184,6 +184,29 @@ class RpmPackagingTest(unittest.TestCase):
         self.assertIn("-/etc/named", paths)
         self.assertIn("-/var/named", paths)
 
+    def test_build_defines_absolute_paths_for_relative_out(self):
+        # Regression: `make rpm` passes a relative --out; rpmbuild chdirs
+        # into BUILD before %prep, so relative _topdir/_sourcedir defines
+        # break the build ("cd: /dist-rpm/rpmbuild/BUILD: No such file").
+        from scripts import build_rpm
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = os.getcwd()
+            os.chdir(tmp)
+            try:
+                with patch.object(build_rpm, "stage_rpm", lambda root: root), patch.object(
+                    build_rpm.shutil, "which", return_value="/usr/bin/rpmbuild"
+                ), patch.object(build_rpm.subprocess, "run") as run:
+                    build_rpm.build(Path("dist-rpm"), Path("dist-rpm/tree"))
+            finally:
+                os.chdir(cwd)
+        argv = run.call_args[0][0]
+        defines = [argv[index + 1] for index, arg in enumerate(argv) if arg == "--define"]
+        self.assertEqual(len(defines), 3)
+        for define in defines:
+            value = define.split(" ", 1)[1]
+            self.assertTrue(Path(value).is_absolute(), define)
+
     def test_makefile_rpm_targets(self):
         makefile = (ROOT / "Makefile").read_text()
         self.assertIn("scripts/build_rpm.py", makefile)
