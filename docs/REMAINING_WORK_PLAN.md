@@ -82,8 +82,9 @@ These are enhancements beyond the current MVP commitment, ordered by suggested p
 
 ### P3 — Platform extensions (from the spec's future list)
 - nftables firewall manager, NAT/port forwarding, VLAN management.
-- Multi-server agent architecture, network topology visualization, notification system, plugin SDK.
-- WireRouter backend API — read-only slice **implemented** (`9243ee6`: `wirerouter.snapshot` + 13 `GET /wirerouter/*`; frontend no longer stubs). **Basic WireGuard-native CRUD** (Approach A: interfaces + peers, real persisted + applied safely, Admin+Operator read+write, no secrets, `wirerouter.*` history, safe rollback, 422/404/409/502) **implemented** (merged `master`, `4e02809`): `docs/superpowers/specs/2026-12-05-wirerouter-crud-design.md`, `docs/superpowers/plans/2026-12-05-wirerouter-crud.md`. Single-VPS routing profile **implemented and VM-verified** (2026-12-09): boot persistence, forwarding/NAT, managed routes, full/split client profiles, Private DNS + BIND9 forwarders (`docs/superpowers/specs/2026-12-09-wirerouter-vps-profile-design.md`). Multi-core failover remains future (needs multi-server architecture).
+- Network topology visualization, notification system, plugin SDK.
+- Multi-server agent architecture **implemented**: server inventory (SQLite), SSH transport to each remote agent with pinned host keys, per-request server routing, per-server circuit breaker and periodic health pings, server switcher and Servers page. VM-verified end-to-end (a real `system.ping` answered by a remote agent over SSH).
+- WireRouter backend API — read-only slice **implemented** (`9243ee6`: `wirerouter.snapshot` + 13 `GET /wirerouter/*`; frontend no longer stubs). **Basic WireGuard-native CRUD** (Approach A: interfaces + peers, real persisted + applied safely, Admin+Operator read+write, no secrets, `wirerouter.*` history, safe rollback, 422/404/409/502) **implemented** (merged `master`, `4e02809`): `docs/superpowers/specs/2026-12-05-wirerouter-crud-design.md`, `docs/superpowers/plans/2026-12-05-wirerouter-crud.md`. Single-VPS routing profile **implemented and VM-verified** (2026-12-09): boot persistence, forwarding/NAT, managed routes, full/split client profiles, Private DNS + BIND9 forwarders (`docs/superpowers/specs/2026-12-09-wirerouter-vps-profile-design.md`). Multi-core failover remains future work (the multi-server foundation it needed is now implemented; inter-core probing and route preference switching remain).
 - Each extension must preserve the agent boundary and adapter model established in v1.0.
 
 ## 5. Suggested execution order
@@ -108,7 +109,7 @@ Rationale: ship a distributable package first, then close the gap between the ma
 - No unmanaged service configuration overwritten.
 
 
-## Current hardening status (post-MVP; `make test` 335, `ruff`, `make test-frontend` 36, `make build`, `make deb-verify` 14, real Debian 12/13 VM e2e including reboot persistence and browser click-through)
+## Current hardening status (post-MVP; `make test` 375, `ruff`, `make test-frontend` 49, `make test-e2e`, `make build`, `make deb-verify` 17, real Debian 12/13 and Ubuntu 26.04 LTS VM e2e including reboot persistence and browser click-through; see `docs/next-work.md` for the current backlog)
 
 ### Implemented since last update
 - `services/main.py` `bearer`. `monitoring.is_default`. `token_type=cookie`. `utcnow`. `ResourceWarning`. 
@@ -127,10 +128,10 @@ Rationale: ship a distributable package first, then close the gap between the ma
 - `docs/progress.md`. 
 
 ### Remaining
-1. Off-host backup destination and scheduled backup rehearsal (backup/restore and purge -> reinstall -> restore proven on the Debian 12 VM; no automated off-host storage yet).
-2. Per-environment HTTPS deployment using the packaged proxy examples and `DASHER_TRUSTED_PROXY` (code support implemented; certificate issuance is operator/domain-specific).
+1. **Done** Off-host backup destination and scheduled backup rehearsal (backup/restore and purge -> reinstall -> restore proven on the Debian 12 VM; `dasher-admin backup --copy-to`/`--keep`/`backup-verify` plus the packaged `dasher-backup.timer`).
+2. **Done** Per-environment HTTPS deployment using the packaged proxy examples and `DASHER_TRUSTED_PROXY` (code support implemented; `dasher-admin tls` guide/self-signed/acme; certificate issuance remains operator/domain-specific).
 3. Cloud/provider firewall rules and VPN setup guidance per deployment (host firewall rules are now manageable in Dasher; provider security groups are outside the app).
 4. Supervised first live apply on each new target host as operational practice (Kea/BIND9/WireGuard packet traffic proven on lab VMs in both directions, including browser click-through).
-5. WireRouter multi-core failover (single-VPS profile implemented and VM-verified: boot persistence, forwarding/NAT, kill-switch forward isolation, managed routes, full/split client profiles with QR, durable rollback, Private DNS+BIND9 forwarders; spec `docs/superpowers/specs/2026-12-09-wirerouter-vps-profile-design.md`). Remaining: multi-server agents, inter-core probing, route preference switching. Also deferred: BIND9 split-horizon views and SQLite foreign-key migrations.
-6. SQLite foreign keys + operations hardening.
-7. Secrets rotation: VM test accounts (`vmtest` on both VMs), sudo password shared in chat, metrics token if enabled.
+5. WireRouter multi-core failover (single-VPS profile implemented and VM-verified: boot persistence, forwarding/NAT, kill-switch forward isolation, managed routes, full/split client profiles with QR, durable rollback, Private DNS+BIND9 forwarders; spec `docs/superpowers/specs/2026-12-09-wirerouter-vps-profile-design.md`). **Multi-server agents are now implemented** (server inventory, SSH transport with pinned host keys, per-server circuit breaker and health pings). Remaining: inter-core probing and route preference switching. Also deferred: BIND9 split-horizon views. **SQLite foreign-key migrations are done** (migration `0004`, `0005` for servers).
+6. **Done** SQLite foreign keys + operations hardening (migration `0004`; operations FKs cascade, audit logs set null).
+7. **Done** Secrets rotation: no `vmtest` accounts exist on the VMs; the shared sudo password was rotated on Debian 12/13 and Ubuntu 26.04 (2026-12-11). The metrics token rotates with the backend environment if enabled.
