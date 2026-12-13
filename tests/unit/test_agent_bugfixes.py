@@ -97,10 +97,11 @@ class AgentBugfixesTest(unittest.TestCase):
                 )
 
             token = bind9_zone.adoption_token("zone", "example.com", bind9_zone._adoption_secret(settings))
-            res = bind9.dispatch_bind9(
-                settings,
-                AgentRequest(operation="dns.bind9.zone.delete", request_id="r5", parameters={"zone": "example.com", "adoption_token": token}),
-            )
+            with patch.object(bind9, "_checkconf", return_value={"available": True, "valid": True, "message": "valid"}):
+                res = bind9.dispatch_bind9(
+                    settings,
+                    AgentRequest(operation="dns.bind9.zone.delete", request_id="r5", parameters={"zone": "example.com", "adoption_token": token}),
+                )
             self.assertTrue(res["named_conf_updated"])
             remaining = conf.read_text(encoding="utf-8")
             self.assertNotIn("example.com", remaining)

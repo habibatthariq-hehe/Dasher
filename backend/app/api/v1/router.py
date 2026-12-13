@@ -11,7 +11,7 @@ try:
 except ImportError:  # pragma: no cover - non-Unix fallback
     fcntl = None
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from sqlalchemy.orm import Session as ORMSession
 
 from ...core.database import get_db
@@ -509,6 +509,18 @@ async def resolvers(user: User = Depends(get_current_user)):
     return {"resolvers": monitoring.get_resolvers()}
 
 
+def _agent_http_status(exc: AgentError) -> int:
+    if exc.code == "not_found":
+        return status.HTTP_404_NOT_FOUND
+    if exc.code == "conflict":
+        return status.HTTP_409_CONFLICT
+    if exc.code == "invalid_parameters":
+        return status.HTTP_422_UNPROCESSABLE_ENTITY
+    if exc.code == "permission_denied":
+        return status.HTTP_403_FORBIDDEN
+    return status.HTTP_502_BAD_GATEWAY
+
+
 async def _agent_call(operation: str, parameters: dict, user: User, request: Request, db: ORMSession, action: str) -> dict:
     from ...services import circuit_breaker, server_context
 
@@ -529,7 +541,7 @@ async def _agent_call(operation: str, parameters: dict, user: User, request: Req
             if exc.code in circuit_breaker.UNREACHABLE_CODES:
                 circuit_breaker.record_failure(server.id)
             record_audit(db, action, resource, f"error:{exc.code}", request, user.id)
-            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+            raise HTTPException(status_code=_agent_http_status(exc), detail=str(exc)) from exc
         circuit_breaker.record_success(server.id)
     finally:
         server_context.reset_active(token)
@@ -837,7 +849,7 @@ async def dns_status(user: User = Depends(get_current_user)):
     try:
         return await asyncio.to_thread(call_agent,"dns.bind9.status")
     except AgentError as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        raise HTTPException(status_code=_agent_http_status(exc), detail=str(exc)) from exc
 
 
 @router.get("/dns/zones")
@@ -845,7 +857,7 @@ async def list_zones(user: User = Depends(get_current_user)):
     try:
         return await asyncio.to_thread(call_agent,"dns.bind9.zones")
     except AgentError as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        raise HTTPException(status_code=_agent_http_status(exc), detail=str(exc)) from exc
 
 
 @router.get("/dns/zones/{identifier}")
@@ -853,7 +865,7 @@ async def get_dns_zone(identifier: str, user: User = Depends(get_current_user)):
     try:
         return await asyncio.to_thread(call_agent,"dns.bind9.zone", {"zone": identifier})
     except AgentError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise HTTPException(status_code=_agent_http_status(exc), detail=str(exc)) from exc
 
 
 @router.post("/dns/zones")
@@ -882,7 +894,15 @@ async def update_dns_zone(
     db: ORMSession = Depends(get_db),
     user: User = Depends(require_roles("Administrator", "Operator")),
 ):
-    return {"zone": data.zone_name, "previous": identifier, "note": "update via record endpoints"}
+    result = await _agent_call(
+        "dns.bind9.zone.rename",
+        {"zone": identifier, "new_zone": data.zone_name},
+        user,
+        request,
+        db,
+        "dns.zone.rename",
+    )
+    return {"renamed": True, **result}
 
 
 @router.get("/dns/zones/{identifier}/adoption-token")
@@ -890,14 +910,14 @@ async def zone_adoption_token(identifier: str, user: User = Depends(require_role
     try:
         return await asyncio.to_thread(call_agent,"dns.bind9.adoption.token", {"action": "zone", "target": identifier})
     except AgentError as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        raise HTTPException(status_code=_agent_http_status(exc), detail=str(exc)) from exc
 
 
 @router.delete("/dns/zones/{identifier}")
 async def delete_dns_zone(
     identifier: str,
     request: Request,
-    adoption_token: str = "",
+    adoption_token: str = Header(default="", alias="X-Adoption-Token"),
     db: ORMSession = Depends(get_db),
     user: User = Depends(require_roles("Administrator")),
 ):
@@ -918,7 +938,7 @@ async def get_records(identifier: str, user: User = Depends(get_current_user)):
         zone = await asyncio.to_thread(call_agent,"dns.bind9.zone", {"zone": identifier})
         return {"records": zone.get("records", [])}
     except AgentError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise HTTPException(status_code=_agent_http_status(exc), detail=str(exc)) from exc
 
 
 @router.post("/dns/zones/{identifier}/records")
@@ -955,13 +975,13 @@ async def record_adoption_token(
     identifier: str,
     zone: str,
     record_type: str = 'A',
-    user: User = Depends(require_roles("Administrator", "Operator")),
+    user: User = Depends(require_roles("Administrator")),
 ):
     target = f"{zone}:{identifier}:{record_type.upper()}"
     try:
         return await asyncio.to_thread(call_agent,"dns.bind9.adoption.token", {"action": "record", "target": target})
     except AgentError as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        raise HTTPException(status_code=_agent_http_status(exc), detail=str(exc)) from exc
 
 
 @router.delete("/dns/records/{identifier}")
@@ -970,19 +990,23 @@ async def delete_record(
     request: Request,
     zone: str,
     record_type: str = 'A',
-    adoption_token: str = '',
+    adoption_token: str = Header(default="", alias="X-Adoption-Token"),
+    value: str = '',
     db: ORMSession = Depends(get_db),
-    user: User = Depends(require_roles("Administrator", "Operator")),
+    user: User = Depends(require_roles("Administrator")),
 ):
+    preview_parameters = {
+        "zone": zone,
+        "name": identifier,
+        "record_type": record_type.upper(),
+        "action": "delete",
+        "adoption_token": adoption_token,
+    }
+    if value:
+        preview_parameters["value"] = value
     result = await _agent_call(
         "dns.bind9.zone.preview",
-        {
-            "zone": zone,
-            "name": identifier,
-            "record_type": record_type.upper(),
-            "action": "delete",
-            "adoption_token": adoption_token,
-        },
+        preview_parameters,
         user,
         request,
         db,
@@ -1004,7 +1028,7 @@ async def dns_calculate(network: str, user: User = Depends(get_current_user)):
     try:
         return await asyncio.to_thread(call_agent,"dns.bind9.calculate", {"network": network})
     except AgentError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        raise HTTPException(status_code=_agent_http_status(exc), detail=str(exc)) from exc
 
 
 @router.post("/dns/validate")
@@ -1014,10 +1038,23 @@ async def validate_dns(
     db: ORMSession = Depends(get_db),
     user: User = Depends(require_roles("Administrator", "Operator")),
 ):
-    result = await _agent_call("dns.bind9.checkconf", {}, user, request, db, "dns.validate")
-    if not result.get("valid"):
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=result.get("message"))
-    return result
+    if not candidate.zone or not candidate.candidate_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="candidate_id and zone are required to validate a staged DNS candidate",
+        )
+    result = await _agent_call(
+        "dns.bind9.zone.apply",
+        {"zone": candidate.zone, "candidate_id": candidate.candidate_id, "dry_run": True},
+        user,
+        request,
+        db,
+        "dns.validate",
+    )
+    validation = result.get("validation") or {}
+    if not validation.get("valid"):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=validation.get("message"))
+    return validation
 
 
 @router.post("/dns/apply")
@@ -1025,7 +1062,7 @@ async def apply_dns(
     data: ZoneApply,
     request: Request,
     db: ORMSession = Depends(get_db),
-    user: User = Depends(require_roles("Administrator")),
+    user: User = Depends(require_roles("Administrator", "Operator")),
 ):
     result = await _agent_call(
         "dns.bind9.zone.apply",

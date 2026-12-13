@@ -74,6 +74,21 @@ describe('DNS zone creation', () => {
     await waitFor(() => expect(api.dnsApply).toHaveBeenCalledWith('lab.example', 'cand-1'));
   });
 
+  it('passes the TTL from the form to the record preview', async () => {
+    vi.mocked(api.dnsPreviewRecord).mockResolvedValue({ candidate_id: 'cand-2', preview: 'x', diff: null, validation: { valid: true, message: '' } } as never);
+    renderPage();
+    const valueInput = await screen.findByPlaceholderText('192.0.2.10');
+    fireEvent.change(valueInput, { target: { value: '192.0.2.20' } });
+    fireEvent.change(screen.getByLabelText('TTL (seconds)'), { target: { value: '300' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview change' }));
+    await waitFor(() =>
+      expect(api.dnsPreviewRecord).toHaveBeenCalledWith(
+        'example.com',
+        expect.objectContaining({ name: 'www', record_type: 'A', value: '192.0.2.20', ttl: 300 }),
+      ),
+    );
+  });
+
   it('shows a backend error and keeps the form usable', async () => {
     vi.mocked(api.dnsCreateZone).mockRejectedValue(new Error('agent unavailable'));
     renderPage();

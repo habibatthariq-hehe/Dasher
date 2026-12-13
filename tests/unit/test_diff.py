@@ -5,10 +5,12 @@ import threading
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import backend.app.services.agent_client as agent_client
 from backend.app.agent.core.config import agent_settings
 from backend.app.agent.ipc.server import AgentServer
+from backend.app.agent.operations import bind9
 from backend.app.agent.operations.diff import unified_diff
 
 
@@ -115,10 +117,12 @@ class PreviewDiffTest(unittest.TestCase):
         self.assertTrue(any("10.61.0.0" in text for text in added))
 
     def test_dns_preview_includes_diff(self):
-        result = agent_client.call_agent(
-            "dns.bind9.zone.preview",
-            {"zone": "example.com", "name": "www", "record_type": "A", "value": "192.0.2.60", "action": "add"},
-        )
+        valid = {"available": True, "valid": True, "message": "ok"}
+        with patch.object(bind9, "_checkzone", return_value=dict(valid)):
+            result = agent_client.call_agent(
+                "dns.bind9.zone.preview",
+                {"zone": "example.com", "name": "www", "record_type": "A", "value": "192.0.2.60", "action": "add"},
+            )
         self.assertIn("diff", result)
         added = [line["text"] for line in result["diff"]["lines"] if line["kind"] == "add"]
         self.assertTrue(any("192.0.2.60" in text for text in added))

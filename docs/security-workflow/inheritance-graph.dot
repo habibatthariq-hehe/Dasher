@@ -6,7 +6,6 @@ digraph Inheritance {
   ServiceAdapter [label="ServiceAdapter (ABC)\nagent/ipc/operations/adapters/base.py:78"];
   Kea [label="KeaDHCPServiceAdapter"];
   ISC [label="ISCDHCPServiceAdapter"];
-  BIND9 [label="BIND9DNSServiceAdapter"];
   Systemd [label="SystemdServiceAdapter"];
   Models [label="SQLAlchemy models (9)\nUser, Session, ApiToken, ServiceInstance,\nConfigBackup, Operation, AuditLog,\nSettingsRecord, Server"];
   Schemas [label="API and adapter schemas\n(BaseModel subclasses)"];
@@ -17,8 +16,6 @@ digraph Inheritance {
   BaseModel -> Schemas;
   ServiceAdapter -> Kea;
   ServiceAdapter -> ISC;
-  ServiceAdapter -> BIND9;
   ServiceAdapter -> Systemd;
   Kea -> Schemas [label="uses"];
-  BIND9 -> Schemas [label="uses"];
 }

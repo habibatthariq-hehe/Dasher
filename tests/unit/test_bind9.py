@@ -37,8 +37,9 @@ class Bind9ZoneTest(unittest.TestCase):
         content = "@ IN SOA ns.example.com. hostmaster.example.com. (\n  1 ; serial\n)\nwww 3600 IN A 192.0.2.10\n"
         with self.assertRaises(ValueError):
             bind9_zone.add_record(content, "example.com", "www", "A", "192.0.2.10")
-        with self.assertRaises(ValueError):
-            bind9_zone.add_record(content, "example.com", "www", "A", "192.0.2.11")
+        # A second, different address for the same name is legitimate DNS.
+        added = bind9_zone.add_record(content, "example.com", "www", "A", "192.0.2.11")
+        self.assertIn("www 3600 IN A 192.0.2.11", added)
 
     def test_parse_and_update_delete(self):
         content = "$ORIGIN example.com.\n$TTL 3600\n@ IN SOA ns hostmaster (\n 1 ; serial\n)\nwww 300 IN A 192.0.2.10\nmail 300 IN A 192.0.2.20\n"
@@ -58,7 +59,7 @@ class Bind9ZoneTest(unittest.TestCase):
         content = "; top comment\n$ORIGIN example.com.\n$TTL 3600\n\n@ IN SOA ns hostmaster (\n 1 ; serial\n)\n"
         added = bind9_zone.add_record(content, "example.com", "txt", "TXT", "hello world")
         self.assertIn("; top comment", added)
-        self.assertIn('txt 3600 IN TXT hello world', added)
+        self.assertIn('txt 3600 IN TXT "hello world"', added)
 
 
 class CheckzoneTempFileTest(unittest.TestCase):
@@ -126,15 +127,17 @@ class Bind9AgentTest(unittest.TestCase):
         self.assertGreaterEqual(len(data["records"]), 2)
 
     def test_preview_and_apply(self):
-        preview = agent_client.call_agent(
-            "dns.bind9.zone.preview",
-            {"zone": "example.com", "name": "www", "record_type": "A", "value": "192.0.2.50", "action": "add"},
-        )
-        self.assertIn("candidate_id", preview)
-        self.assertIn("192.0.2.50", preview["preview"])
-        self.assertNotIn("192.0.2.50", self.zone_file.read_text())
+        valid = {"available": True, "valid": True, "message": "ok"}
+        with patch.object(bind9, "_checkzone", return_value=dict(valid)), patch.object(bind9, "_checkconf", return_value=dict(valid)):
+            preview = agent_client.call_agent(
+                "dns.bind9.zone.preview",
+                {"zone": "example.com", "name": "www", "record_type": "A", "value": "192.0.2.50", "action": "add"},
+            )
+            self.assertIn("candidate_id", preview)
+            self.assertIn("192.0.2.50", preview["preview"])
+            self.assertNotIn("192.0.2.50", self.zone_file.read_text())
 
-        applied = agent_client.call_agent("dns.bind9.zone.apply", {"zone": "example.com", "candidate_id": preview["candidate_id"]})
+            applied = agent_client.call_agent("dns.bind9.zone.apply", {"zone": "example.com", "candidate_id": preview["candidate_id"]})
         self.assertEqual(applied["zone"], "example.com")
         self.assertIn("192.0.2.50", self.zone_file.read_text())
         self.assertIn("2026010102 ; serial", self.zone_file.read_text())
@@ -185,7 +188,8 @@ class InitialZoneTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as base:
             settings = self._settings(base)
             Path(settings.zone_dir).mkdir(parents=True)
-            with patch.object(bind9, "_checkzone", return_value=dict(glue_error)):
+            valid_conf = {"available": True, "valid": True, "message": "valid"}
+            with patch.object(bind9, "_checkzone", return_value=dict(glue_error)), patch.object(bind9, "_checkconf", return_value=dict(valid_conf)):
                 preview = bind9.dispatch_bind9(settings, AgentRequest(
                     operation="dns.bind9.zone.preview", request_id="t1",
                     parameters={"zone": "test.local", "name": "@", "record_type": "NS", "value": "ns1.test.local.", "action": "add"},
@@ -221,9 +225,9 @@ class ForwardersTest(unittest.TestCase):
     def _setup(self, base):
         from backend.app.agent.ipc.protocol import AgentRequest
 
-        named = Path(base) / "named.conf"
-        named.write_text('include "/etc/bind/named.conf.options";\n')
         options = Path(base) / "named.conf.options"
+        named = Path(base) / "named.conf"
+        named.write_text(f'include "{options}";\n')
         original = 'options {\n    directory "/var/cache/bind";\n    recursion yes;\n};\n'
         options.write_text(original)
         settings = replace(

@@ -3,7 +3,6 @@ import subprocess
 
 from ..core.config import AgentSettings
 from ..ipc.operations.adapters.dhcp.kea import KeaDHCPServiceAdapter
-from ..ipc.operations.adapters.dns.bind9 import BIND9DNSServiceAdapter
 from ..ipc.operations.adapters.isc import ISCDHCPServiceAdapter
 from ..ipc.operations.systemd.service import SystemdServiceAdapter
 from ..ipc.protocol import AgentRequest
@@ -13,7 +12,9 @@ from .health import service_health
 ADAPTERS = {
     "kea": KeaDHCPServiceAdapter(),
     "isc": ISCDHCPServiceAdapter(),
-    "bind9": BIND9DNSServiceAdapter(),
+    # BIND9 has no ServiceAdapter implementation; dns.bind9.* operations are
+    # dispatched directly to operations.bind9.dispatch_bind9 below. (A former
+    # stub adapter returned fake success without touching any files.)
     "systemd": SystemdServiceAdapter(),
 }
 

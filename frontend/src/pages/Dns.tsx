@@ -11,6 +11,8 @@ export default function DnsPage() {
   const [name, setName] = useState('www');
   const [recordType, setRecordType] = useState('A');
   const [value, setValue] = useState('');
+  const [ttl, setTtl] = useState('3600');
+  const [oldValue, setOldValue] = useState('');
   const [action, setAction] = useState<'add' | 'update'>('add');
   const [network, setNetwork] = useState('10.20.0.0/24');
   const [preview, setPreview] = useState<DnsPreview | null>(null);
@@ -34,9 +36,21 @@ export default function DnsPage() {
     enabled: network.trim().length > 0,
     retry: false,
   });
+  const activeZone = zone || zones.data?.zones?.[0]?.name || '';
+  const matchingRecords = (zoneData.data?.records ?? []).filter(
+    (record) => record.name.toLowerCase() === name.trim().toLowerCase().replace(/\.$/, '') && record.type === recordType,
+  );
 
   const previewMutation = useMutation({
-    mutationFn: () => api.dnsPreviewRecord(zone, { name, record_type: recordType, value, action }),
+    mutationFn: () =>
+      api.dnsPreviewRecord(activeZone, {
+        name,
+        record_type: recordType,
+        value,
+        action,
+        ttl: Number(ttl) || 3600,
+        ...(action === 'update' && oldValue ? { old_value: oldValue } : {}),
+      }),
     onSuccess: (result) => {
       setPreview(result);
       setShowFull(false);
@@ -46,13 +60,13 @@ export default function DnsPage() {
   const applyMutation = useMutation({
     mutationFn: () => {
       if (!preview) throw new Error('No preview to apply');
-      return api.dnsApply(zone, preview.candidate_id);
+      return api.dnsApply(activeZone, preview.candidate_id);
     },
     onSuccess: () => {
       setPreview(null);
       setShowFull(false);
       setValue('');
-      queryClient.invalidateQueries({ queryKey: ['dns-zone', zone] });
+      queryClient.invalidateQueries({ queryKey: ['dns-zone', activeZone] });
       queryClient.invalidateQueries({ queryKey: ['operations'] });
     },
   });
@@ -71,7 +85,7 @@ export default function DnsPage() {
   const deleteMutation = useMutation({
     mutationFn: (target: NonNullable<typeof deleteTarget>) => {
       if (target.type === 'zone') return api.dnsDeleteZone(target.zone, deleteToken);
-      return api.dnsDeleteRecord(target.zone, target.record.name, target.record.type, deleteToken);
+      return api.dnsDeleteRecord(target.zone, target.record.name, target.record.type, deleteToken, target.record.value);
     },
     onSuccess: (_data, target) => {
       setDeleteTarget(null);
@@ -107,7 +121,6 @@ export default function DnsPage() {
   if (status.error instanceof Error) return <ErrorState message={status.error.message} />;
 
   const availableZones = zones.data?.zones ?? [];
-  const activeZone = zone || availableZones[0]?.name || '';
   const trimmedZone = newZone.trim();
   const zoneExists = availableZones.some((item) => item.name.toLowerCase() === trimmedZone.toLowerCase());
   const zoneError = trimmedZone && !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i.test(trimmedZone)
@@ -202,21 +215,55 @@ export default function DnsPage() {
         <Card title="Add / update record" subtitle={activeZone || 'Select a zone first'}>
           <div className="space-y-4">
             <Field label="Record name">
-              <input className={inputClass} value={name} onChange={(event) => setName(event.target.value)} placeholder="www or @" />
+              <input
+                className={inputClass}
+                value={name}
+                onChange={(event) => {
+                  setName(event.target.value);
+                  setOldValue('');
+                }}
+                placeholder="www or @"
+              />
             </Field>
             <Field label="Type">
-              <select className={inputClass} value={recordType} onChange={(event) => setRecordType(event.target.value)}>
+              <select
+                className={inputClass}
+                value={recordType}
+                onChange={(event) => {
+                  setRecordType(event.target.value);
+                  setOldValue('');
+                }}
+              >
                 {['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'PTR'].map((type) => (
                   <option key={type}>{type}</option>
                 ))}
               </select>
             </Field>
             <Field label="Action">
-              <select className={inputClass} value={action} onChange={(event) => setAction(event.target.value as 'add' | 'update')}>
+              <select
+                className={inputClass}
+                value={action}
+                onChange={(event) => {
+                  setAction(event.target.value as 'add' | 'update');
+                  setOldValue('');
+                }}
+              >
                 <option value="add">Add</option>
                 <option value="update">Update</option>
               </select>
             </Field>
+            {action === 'update' && matchingRecords.length > 1 && (
+              <Field label="Current record to update">
+                <select className={inputClass} value={oldValue} onChange={(event) => setOldValue(event.target.value)}>
+                  <option value="">Select a current value</option>
+                  {matchingRecords.map((record) => (
+                    <option key={record.value} value={record.value}>
+                      {record.value}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
             <Field label="Value">
               <input
                 className={inputClass}
@@ -224,6 +271,9 @@ export default function DnsPage() {
                 onChange={(event) => setValue(event.target.value)}
                 placeholder={recordType === 'A' ? '192.0.2.10' : recordType === 'MX' ? '10 mail.example.com.' : 'value'}
               />
+            </Field>
+            <Field label="TTL (seconds)">
+              <input className={inputClass} type="number" min="0" step="1" value={ttl} onChange={(event) => setTtl(event.target.value)} />
             </Field>
             <Button
               variant="primary"
@@ -281,7 +331,7 @@ export default function DnsPage() {
       </Card>
 
       {preview && (
-        <Card title="Zone preview" subtitle="Serial is incremented automatically on apply">
+        <Card title="Zone preview" subtitle="Serial is incremented automatically">
           <div className="space-y-4">
             {!preview.validation.valid && <Banner tone="error">{preview.validation.message}</Banner>}
             {preview.diff && !showFull ? <DiffBlock diff={preview.diff} /> : <PreviewBlock content={preview.preview} />}

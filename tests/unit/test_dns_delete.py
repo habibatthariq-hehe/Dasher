@@ -1,7 +1,8 @@
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from backend.app.agent.operations import bind9_zone
+from backend.app.agent.operations import bind9, bind9_zone
 from tests.helpers import FIXTURES, IsolatedAgent
 
 
@@ -9,10 +10,10 @@ class AdoptionTokenTest(unittest.TestCase):
     SECRET = b"test-adoption-secret-material"
 
     def test_token_is_deterministic_and_scoped(self):
-        a = bind9_zone.adoption_token('zone', 'example.com', self.SECRET)
-        self.assertEqual(a, bind9_zone.adoption_token('zone', 'example.com', self.SECRET))
-        self.assertNotEqual(a, bind9_zone.adoption_token('zone', 'other.com', self.SECRET))
-        self.assertNotEqual(a, bind9_zone.adoption_token('record', 'example.com', self.SECRET))
+        a = bind9_zone.adoption_token('zone', 'example.com', self.SECRET, issued_at=1700000000)
+        self.assertEqual(a, bind9_zone.adoption_token('zone', 'example.com', self.SECRET, issued_at=1700000000))
+        self.assertNotEqual(a, bind9_zone.adoption_token('zone', 'other.com', self.SECRET, issued_at=1700000000))
+        self.assertNotEqual(a, bind9_zone.adoption_token('record', 'example.com', self.SECRET, issued_at=1700000000))
 
     def test_wrong_token_rejected(self):
         with self.assertRaises(ValueError):
@@ -39,6 +40,11 @@ class _DnsDeleteBase(unittest.TestCase):
         zone_content = (FIXTURES / 'bind9_zone.txt').read_text()
         self.agent = IsolatedAgent({'bind9': 'zone "example.com" { type master; };\n'})
         self.agent.__enter__()
+        valid = {"available": True, "valid": True, "message": "ok"}
+        self._validators = patch.object(bind9, "_checkzone", return_value=dict(valid))
+        self._validators.start()
+        self._checkconf = patch.object(bind9, "_checkconf", return_value=dict(valid))
+        self._checkconf.start()
         zone_dir = Path(self.agent.settings.zone_dir)
         zone_dir.mkdir(parents=True, exist_ok=True)
         self.zone_file = zone_dir / 'example.com.zone'
@@ -46,6 +52,8 @@ class _DnsDeleteBase(unittest.TestCase):
         self.conf = Path(self.agent.settings.config_paths['bind9'])
 
     def tearDown(self):
+        self._checkconf.stop()
+        self._validators.stop()
         self.agent.__exit__(None, None, None)
 
     def token(self, action, target):

@@ -58,6 +58,7 @@ ALLOWED_OPERATIONS = frozenset({
     "dns.bind9.zone.apply",
     "dns.bind9.adoption.token",
     "dns.bind9.zone.delete",
+    "dns.bind9.zone.rename",
     "dns.bind9.forwarders.set",
     "systemd.status",
     "systemd.restart",

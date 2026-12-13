@@ -163,6 +163,15 @@ def validate_content(settings: AgentSettings, config_key: object, content: str) 
     path = _config_path(settings, config_key)
     if not isinstance(content, str) or not content.strip():
         raise ValueError("configuration content is empty")
+    if config_key == "bind9":
+        # Brace balance outside comments and strings; the generic count below
+        # miscounts braces inside comments or quoted values.
+        from . import bind9 as bind9_ops
+
+        scanned = bind9_ops._blank_strings(bind9_ops._conf_without_comments(content))
+        if scanned.count("{") != scanned.count("}"):
+            raise ValueError("unbalanced braces in configuration")
+        return
     if path.suffix.lower() == ".json" or path.name.startswith("kea"):
         try:
             parsed = json.loads(content)

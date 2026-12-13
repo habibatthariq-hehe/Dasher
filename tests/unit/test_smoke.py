@@ -217,6 +217,53 @@ class BackendSmokeTest(unittest.TestCase):
         self.assertEqual(parameters["name"], "www")
         self.assertEqual(parameters["action"], "update")
 
+    def test_dns_zone_update_calls_rename(self):
+        import backend.app.api.v1.router as router
+
+        with patch.object(router, "_agent_call", return_value={"renamed": True, "zone": "renamed.example.com", "previous": "example.com"}) as mocked:
+            response = self.client.put(
+                "/api/v1/dns/zones/example.com",
+                json={"zone_name": "renamed.example.com"},
+                headers={"X-CSRF-Token": self.client.cookies.get("dasher_csrf")},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(mocked.call_args.args[0], "dns.bind9.zone.rename")
+        self.assertEqual(mocked.call_args.args[1], {"zone": "example.com", "new_zone": "renamed.example.com"})
+
+    def test_dns_delete_record_uses_header_adoption_token(self):
+        import backend.app.api.v1.router as router
+
+        with patch.object(
+            router,
+            "_agent_call",
+            side_effect=[
+                {"candidate_id": "c" * 32, "preview": "x"},
+                {"applied": True, "zone": "example.com"},
+            ],
+        ) as mocked:
+            response = self.client.delete(
+                "/api/v1/dns/records/www?zone=example.com&record_type=A",
+                headers={"X-CSRF-Token": self.client.cookies.get("dasher_csrf"), "X-Adoption-Token": "tok123"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(mocked.call_args_list[0].args[1]["adoption_token"], "tok123")
+
+    def test_dns_validate_requires_candidate(self):
+        response = self.client.post(
+            "/api/v1/dns/validate",
+            json={},
+            headers={"X-CSRF-Token": self.client.cookies.get("dasher_csrf")},
+        )
+        self.assertEqual(response.status_code, 422)
+
+    def test_dns_record_schema_rejects_bad_input(self):
+        response = self.client.post(
+            "/api/v1/dns/zones/example.com/records",
+            json={"name": "www", "record_type": "SRV", "value": "x", "ttl": -1},
+            headers={"X-CSRF-Token": self.client.cookies.get("dasher_csrf")},
+        )
+        self.assertEqual(response.status_code, 422)
+
 
 if __name__ == "__main__":
     unittest.main()

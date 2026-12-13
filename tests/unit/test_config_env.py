@@ -130,6 +130,7 @@ class AgentEnvParsingTest(unittest.TestCase):
     def test_uid_and_gid_accept_names(self):
         import grp
         import pwd
+
         from backend.app.agent.core.config import AgentSettings
 
         uid_name = pwd.getpwuid(os.getuid()).pw_name

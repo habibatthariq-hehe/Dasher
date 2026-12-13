@@ -251,10 +251,10 @@ export const api = {
   dnsCreateZone: (zone_name: string) =>
     request<DnsPreview & { zone: string }>('/dns/zones', { method: 'POST', body: JSON.stringify({ zone_name }) }),
   dnsUpdateZone: (identifier: string, zone_name: string) =>
-    request<{ zone: string; previous: string; note: string }>(`/dns/zones/${encodeURIComponent(identifier)}`, { method: 'PUT', body: JSON.stringify({ zone_name }) }),
+    request<{ renamed: boolean; zone: string; previous: string }>(`/dns/zones/${encodeURIComponent(identifier)}`, { method: 'PUT', body: JSON.stringify({ zone_name }) }),
   dnsRecords: (zone: string) => request<{ records: DnsRecord[] }>(`/dns/zones/${encodeURIComponent(zone)}/records`),
   dnsCalculate: (network: string) => request<{ reverse_zone: string; network: string }>(`/dns/calculate?network=${encodeURIComponent(network)}`),
-  dnsPreviewRecord: (zone: string, data: { name: string; record_type: string; value: string; action?: 'add' | 'update' }) =>
+  dnsPreviewRecord: (zone: string, data: { name: string; record_type: string; value: string; action?: 'add' | 'update'; ttl?: number; old_value?: string }) =>
     request<DnsPreview>(`/dns/zones/${encodeURIComponent(zone)}/records`, { method: 'POST', body: JSON.stringify(data) }),
   dnsApply: (zone: string, candidate_id: string) =>
     request<{ applied: boolean; backup_id?: string; operation_id?: string }>('/dns/apply', { method: 'POST', body: JSON.stringify({ zone, candidate_id }) }),
@@ -263,9 +263,12 @@ export const api = {
   dnsRecordAdoptionToken: (zone: string, name: string, recordType: string) =>
     request<{ action: string; target: string; token: string }>(`/dns/records/${encodeURIComponent(name)}/adoption-token?zone=${encodeURIComponent(zone)}&record_type=${encodeURIComponent(recordType)}`),
   dnsDeleteZone: (zone: string, token: string) =>
-    request<{ deleted: boolean; backup_id?: string }>(`/dns/zones/${encodeURIComponent(zone)}?adoption_token=${encodeURIComponent(token)}`, { method: 'DELETE' }),
-  dnsDeleteRecord: (zone: string, name: string, recordType: string, token: string) =>
-    request<{ deleted: boolean }>(`/dns/records/${encodeURIComponent(name)}?zone=${encodeURIComponent(zone)}&record_type=${encodeURIComponent(recordType)}&adoption_token=${encodeURIComponent(token)}`, { method: 'DELETE' }),
+    request<{ deleted: boolean; backup_id?: string }>(`/dns/zones/${encodeURIComponent(zone)}`, { method: 'DELETE', headers: { 'X-Adoption-Token': token } }),
+  dnsDeleteRecord: (zone: string, name: string, recordType: string, token: string, value?: string) => {
+    const params = new URLSearchParams({ zone, record_type: recordType });
+    if (value) params.set('value', value);
+    return request<{ deleted: boolean }>(`/dns/records/${encodeURIComponent(name)}?${params.toString()}`, { method: 'DELETE', headers: { 'X-Adoption-Token': token } });
+  },
 
   operations: () => request<{ operations: OperationRecord[] }>('/operations'),
   operation: (id: string) => request<OperationRecord>(`/operations/${encodeURIComponent(id)}`),
