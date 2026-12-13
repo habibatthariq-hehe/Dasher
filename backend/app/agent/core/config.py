@@ -52,9 +52,17 @@ def _json_list_env(name: str, default: list[str]) -> list[str]:
 
 
 def _resolve_uid() -> int:
-    configured = _int_env("DASHER_BACKEND_UID")
-    if configured is not None:
-        return configured
+    raw = os.getenv("DASHER_BACKEND_UID")
+    if raw:
+        try:
+            return int(raw)
+        except ValueError:
+            try:
+                return pwd.getpwnam(raw).pw_uid
+            except KeyError:
+                raise ValueError(
+                    f"DASHER_BACKEND_UID must be a numeric UID or an existing user name, got {raw!r}"
+                ) from None
     try:
         return pwd.getpwnam("dasher").pw_uid
     except KeyError:
@@ -62,9 +70,17 @@ def _resolve_uid() -> int:
 
 
 def _resolve_gid() -> int:
-    configured = _int_env("DASHER_BACKEND_GID")
-    if configured is not None:
-        return configured
+    raw = os.getenv("DASHER_BACKEND_GID")
+    if raw:
+        try:
+            return int(raw)
+        except ValueError:
+            try:
+                return grp.getgrnam(raw).gr_gid
+            except KeyError:
+                raise ValueError(
+                    f"DASHER_BACKEND_GID must be a numeric GID or an existing group name, got {raw!r}"
+                ) from None
     for name in ("dasher", "dasher-manager"):
         try:
             return grp.getgrnam(name).gr_gid

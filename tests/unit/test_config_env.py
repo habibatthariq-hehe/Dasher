@@ -127,6 +127,21 @@ class AgentEnvParsingTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 AgentSettings()
 
+    def test_uid_and_gid_accept_names(self):
+        import grp
+        import pwd
+        from backend.app.agent.core.config import AgentSettings
+
+        uid_name = pwd.getpwuid(os.getuid()).pw_name
+        gid_name = grp.getgrgid(os.getgid()).gr_name
+        with patch.dict(
+            os.environ,
+            {"DASHER_BACKEND_UID": uid_name, "DASHER_BACKEND_GID": gid_name},
+        ):
+            settings = AgentSettings()
+            self.assertEqual(settings.backend_uid, os.getuid())
+            self.assertEqual(settings.backend_gid, os.getgid())
+
     def test_timeout_typo_and_zero_raise(self):
         from backend.app.agent.core.config import AgentSettings
 
