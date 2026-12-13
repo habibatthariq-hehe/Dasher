@@ -4,8 +4,8 @@
 **Document Version:** 1.0  
 **Status:** Implemented (v1.0 scope complete; design baseline document)  
 **Project Type:** Open-source Linux Server Administration Platform  
-**Target OS:** Debian 12 / Debian 13  
-**Deployment:** Native Debian Package (.deb)  
+**Target OS:** Debian 12/13, Ubuntu Server LTS, Fedora 41+, Rocky Linux 9/10  
+**Deployment:** Native packages (.deb for Debian/Ubuntu, .rpm for Fedora/Rocky Linux)  
 **Architecture:** Single-server  
 **Frontend:** React + TypeScript  
 **Backend:** Python + FastAPI  
@@ -216,13 +216,18 @@ Sensitive values and private credentials must never be written into ordinary aud
 
 ## 6.5 Compatibility
 
-Initial target:
-- Debian 12 (Bookworm).
-- Debian 13 (Trixie).
+Supported targets:
+- Debian 12 (Bookworm) and Debian 13 (Trixie).
+- Ubuntu Server 22.04 / 24.04 / 26.04 LTS.
+- Fedora 41 and later.
+- Rocky Linux 9 and 10.
 - systemd.
-- x86_64 initially.
+- x86_64.
 
-Other architectures and distributions may be considered later.
+Distribution-specific defaults (BIND config paths and zone directory, ISC
+DHCP unit names, package tooling) are selected from `/etc/os-release` at
+runtime; see `backend/app/core/distro.py`. Other architectures (arm64 is
+not built yet) may be considered later.
 
 # 7. User Roles
 
@@ -236,7 +241,7 @@ Authorization must be enforced by the backend, not only by frontend visibility.
 
 # 8. Deployment Requirements
 
-Dasher Manager will be distributed as a native Debian package.
+Dasher Manager is distributed as native packages: `.deb` for Debian/Ubuntu and `.rpm` for Fedora/Rocky Linux, from the same payload and systemd units.
 
 Expected installation behavior:
 
@@ -254,7 +259,7 @@ The installer must not silently modify existing DHCP, DNS, firewall, or network 
 
 The MVP is considered complete when:
 
-1. The application installs successfully on supported Debian versions.
+1. The application installs successfully on supported Debian, Ubuntu, Fedora, and Rocky Linux versions.
 2. An administrator can authenticate.
 3. The dashboard displays accurate system information.
 4. The application detects installed DHCP and BIND9 services.

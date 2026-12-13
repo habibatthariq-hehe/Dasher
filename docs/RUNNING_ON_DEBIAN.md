@@ -4,6 +4,8 @@ Step-by-step guide to install, verify, and run Dasher Manager on a fresh Debian 
 
 > **Ubuntu notes:** Ubuntu Server uses the same `.deb` package and the same `apt`, `systemd`, `adduser` and `python3-venv` tooling as Debian, so every command in this guide applies unchanged. Ubuntu 22.04 ships Python 3.10; install `python3.11` there if you build the frontend/backend from source (the packaged `.deb` bundles its own venv). `ufw` is enabled by default on Ubuntu Server: allow your management port (e.g. `sudo ufw allow 8000/tcp` for the backend, or `443` for the HTTPS proxy) before connecting, and let Dasher's host-firewall rules coexist with `ufw` or manage the firewall in one place.
 
+> **Fedora / Rocky Linux:** use the RPM guide instead: [RUNNING_ON_FEDORA_ROCKY.md](RUNNING_ON_FEDORA_ROCKY.md). The agent detects the distribution family from `/etc/os-release` and applies the matching defaults automatically (BIND at `/etc/named.conf` with zones in `/var/named`, `dhcpd` unit names for ISC DHCP, SELinux `restorecon` on BIND writes). `DASHER_DISTRO_FAMILY=debian|rhel` overrides detection; see the env table in section 13.
+
 > **Safety:** Use a disposable VM for evaluation. The DHCP/DNS adapters write to real config files when you apply changes. This guide points the agent at temporary config copies so nothing on the host is modified.
 
 ---
@@ -290,7 +292,7 @@ One Dasher console can manage several servers. Each server still runs its own ba
 On the console host:
 
 ```bash
-sudo apt install -y openssh-client socat     # socat is needed on the *remote* server too
+sudo apt install -y openssh-client socat     # Debian/Ubuntu; RHEL family package is openssh-clients. socat is needed on the *remote* server too
 sudo dasher-admin ssh-key-init               # create the backend SSH key
 sudo dasher-admin ssh-key-show              # print the public key
 ssh-copy-id -i /var/lib/dasher-manager/ssh/id_ed25519.pub <user>@<server>
@@ -356,7 +358,7 @@ Logs:
 
 ## 14. What is not production-ready yet
 
-- M12 Debian packaging is implemented and repeatedly installed/upgraded/reboot-verified on Debian 12/13 VMs; remove/purge lifecycle on the current build should be re-verified before production use.
+- M12 Debian packaging is implemented and repeatedly installed/upgraded/reboot-verified on Debian 12/13 VMs; remove/purge lifecycle on the current build should be re-verified before production use. The Fedora/Rocky RPM (same payload and units) is built and `dnf`-installed in Fedora 42 and Rocky 9 containers; boot plus live DHCP/DNS applies on real Fedora/Rocky VMs are still pending (see [RUNNING_ON_FEDORA_ROCKY.md](RUNNING_ON_FEDORA_ROCKY.md) and `docs/next-work.md`).
 - Backend binds `0.0.0.0:8000` (plain HTTP) by default. For any exposure beyond a trusted LAN/VPN, set the listen address to loopback or a VPN interface (Administration → Backend Listen Address, or `dasher-admin bind-address set <ip>`), put an HTTPS reverse proxy in front, and set `DASHER_TRUSTED_PROXY` to the proxy addresses so forwarded headers are honored only from them. The backend port must not be reachable directly from untrusted networks. See the reverse-proxy subsection in section 11.
 - No multi-server support; single-server only. WireRouter multi-core failover is status-only.
 - Run on a disposable machine until you've validated the adapter workflows you intend to use, and supervise the first live DHCP/DNS/WireGuard applies on a new target.

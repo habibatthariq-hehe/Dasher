@@ -8,6 +8,13 @@ unit names, SELinux) are handled by the agent automatically.
 > **Safety:** Use a disposable VM for evaluation, exactly as on Debian.
 > The DHCP/DNS adapters write to real config files when you apply changes.
 
+> **Verification status:** the RPM build and `dnf` install are verified in
+> Fedora 42 and Rocky 9 containers (service account, venv, database
+> migrations, `dasher-admin`, enabled units). Boot persistence and live
+> DHCP/DNS applies on real Fedora/Rocky VMs are still pending; the Debian
+> and Ubuntu packages remain the VM-verified path today. Tracked in
+> `docs/next-work.md`.
+
 ---
 
 ## 1. What differs from Debian/Ubuntu
@@ -72,9 +79,10 @@ application venv and install the pinned backend requirements into it
 (which needs network access or a local wheel index, same caveat as the
 `.deb`), run the Alembic migrations, relabel Dasher trees for SELinux, and
 enable/start the backend, agent, watchdog and backup timers and the host
-firewall unit. Upgrades stop the old services in `%preun` and restart them
-from the new `%post`; removal stops and disables them. Data under
-`/var/lib/dasher-manager` is preserved on removal.
+firewall unit. On removal, `%preun` stops the services and `%postun`
+disables them; on upgrade, the new `%post` restarts them (mirroring the
+`.deb` maintainer scripts). Data under `/var/lib/dasher-manager` is
+preserved on removal.
 
 Firewall: `firewalld` is active by default. Allow the management port
 before connecting:
@@ -109,8 +117,10 @@ check `ausearch -m avc -ts recent`, then `restorecon -Rv <path>`.
 
 ```bash
 sudo dnf install -y python3 python3-pip nodejs npm git make curl
-# Rocky 9 only: use python3.11 for the venv (system python3 is 3.9)
 python3 -m venv .venv
+# Rocky 9 only, use the newer interpreter (system python3 is 3.9):
+#   sudo dnf install -y python3.11 python3.11-pip
+#   python3.11 -m venv .venv
 source .venv/bin/activate
 make install
 make migrate

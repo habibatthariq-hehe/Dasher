@@ -19,8 +19,9 @@ when they are done; see the linked docs for the verification notes.
 
 ## Soon (cheap, broad value)
 
-- **arm64 support** - still open. `scripts/build_deb.py` is hardcoded to amd64 and the bundled venv must be built natively on arm64; needs arm64 hardware or a QEMU VM to verify.
+- **arm64 support** - still open. Both package builders are hardcoded to amd64/x86_64 (`scripts/build_deb.py`, `scripts/build_rpm.py`) and the bundled venv must be built natively on arm64; needs arm64 hardware or a QEMU VM to verify.
 - **Ubuntu LTS support** - done. Declared for 22.04/24.04/26.04 and VM-verified on Ubuntu 26.04 LTS.
+- **Fedora/Rocky Linux support** - implemented (native RPM, distro-aware agent defaults, SELinux handling). Remaining: boot persistence and live DHCP/DNS/WireGuard applies verified on real Fedora and Rocky VMs; so far the RPM build and `dnf` install are verified in Fedora 42 and Rocky 9 containers (service account, venv, migrations, enabled units).
 - **Playwright smoke suite in CI** - done (`frontend/e2e`, its own CI job).
 - **Release hygiene** - done. `v0.2.0` tag exists, stale `0.1.0` `.deb` deleted, merged `wirerouter-crud` branch deleted (local and origin), VM sudo password rotated.
 - **Coverage threshold** - done. 78% gate in CI (baseline 80%), `make coverage` locally.

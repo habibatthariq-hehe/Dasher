@@ -5,7 +5,7 @@
 **Status:** Implemented (v1.0 design; implementation may have evolved)  
 **Related Document:** PROJECT_SPEC.md  
 **Architecture:** Single-server, modular, agent-based  
-**Deployment:** Native Debian Package
+**Deployment:** Native packages (.deb on Debian/Ubuntu, .rpm on Fedora/Rocky Linux)
 
 ---
 
@@ -247,7 +247,7 @@ Proposed layout:
     backend.pid
 ```
 
-Actual service configuration locations must be discovered or configured rather than assuming every Debian installation uses identical paths.
+Actual service configuration locations must be discovered or configured rather than assuming every installation uses identical paths. The agent detects the distribution family from `/etc/os-release` (`backend/app/core/distro.py`): Debian-family hosts default to `/etc/bind/named.conf` and `/etc/bind/zones`, RHEL-family hosts (Fedora, Rocky Linux) to `/etc/named.conf` and `/var/named`, with matching ISC DHCP unit names (`isc-dhcp-server*` vs `dhcpd*`). `DASHER_AGENT_CONFIGS`, `DASHER_AGENT_ZONE_DIR`, and `DASHER_AGENT_UNITS` override every default.
 
 # 4. Service Adapter Architecture
 
@@ -872,15 +872,27 @@ The agent:
 
 Both units must support predictable startup, shutdown, and failure reporting.
 
-# 14. Debian Package Design
+# 14. Package Design (.deb and .rpm)
 
 Package name:
 
 ```text
-Dasher-manager
+dasher-manager
 ```
 
-The .deb package must provide:
+The same payload ships as a `.deb` on Debian/Ubuntu (maintainer scripts in
+`packaging/debian/`) and as an `.rpm` on Fedora/Rocky Linux
+(`packaging/rpm/dasher-manager.spec`, built by `scripts/build_rpm.py`
+sharing the staging code in `scripts/build_deb.py`). Differences are
+limited to packaging mechanics and dependency names: systemd units go to
+`/usr/lib/systemd/system` in the RPM, service accounts are created with
+`useradd` instead of `adduser`, RHEL package names apply (`iproute`,
+`procps-ng`, `bind`, `kea-dhcp4`, `dhcp-server`), Rocky/RHEL 9 requires
+`python3.11`, and the RPM relabels Dasher trees with `restorecon` for
+SELinux. Lifecycle behaviour (install, upgrade, remove semantics) mirrors
+the Debian scripts through RPM scriptlets.
+
+Both packages must provide:
 
 - Application binaries and Python environment.
 - Compiled frontend assets.

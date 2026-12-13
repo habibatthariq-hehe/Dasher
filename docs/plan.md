@@ -4,8 +4,8 @@
 - **Name:** Dasher Manager
 - **Type:** Open-source Linux server administration platform (web-based)
 - **Status:** v1.0 implemented (M1–M12 complete); original design baseline
-- **Target OS:** Debian 12 (Bookworm) / 13 (Trixie), x86_64
-- **Distribution:** Native `.deb` package + systemd units
+- **Target OS:** Debian 12 (Bookworm) / 13 (Trixie), Ubuntu Server LTS, Fedora 41+, Rocky Linux 9/10, x86_64
+- **Distribution:** Native `.deb` (Debian/Ubuntu) and `.rpm` (Fedora/Rocky Linux) packages + systemd units
 - **Primary Goal:** Centralize Linux server infra management via a web UI while keeping native service behavior intact.
 
 ## 2. High-Level Architecture
@@ -275,7 +275,7 @@ These do not prevent release but should be addressed when convenient. None break
 Updated after M1–M12, UI-to-API wiring, and the DNS deletion workflow. Details also tracked in [REMAINING_WORK_PLAN.md](REMAINING_WORK_PLAN.md).
 
 ### Phase A — Finish the deliverable
-1. **M12 Debian packaging** — implemented; further work: verify install/upgrade/remove/purge in disposable Debian 12/13 VMs.
+1. **M12 Debian packaging**: implemented; further work: verify install/upgrade/remove/purge in disposable Debian 12/13 VMs. **Fedora/Rocky RPM packaging**: implemented (same payload and units, distro-aware agent defaults); further work: VM boot and live-apply verification on Fedora/Rocky (container installs verified; see `docs/next-work.md`).
 2. **Technical debt cleanup** — work through the §19 table, starting with bundle splitting and timezone-aware datetimes.
 
 ### Phase B — Improve the operator experience

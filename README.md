@@ -9,7 +9,7 @@ A web-based administration platform for Linux network services. Dasher Manager g
 
 ## How this project is built
 
-Dasher Manager is developed with **AI coding agents** under human direction. An agent writes the code, tests and documentation; a human sets the requirements, reviews every change, and decides what ships. Each change is verified the same way a human-written one would be: the full test suite, lint, a security scan, a production build, and where the change touches packaging or privileged operations, a real install on Debian and Ubuntu virtual machines.
+Dasher Manager is developed with **AI coding agents** under human direction. An agent writes the code, tests and documentation; a human sets the requirements, reviews every change, and decides what ships. Each change is verified the same way a human-written one would be: the full test suite, lint, a security scan, a production build, and where the change touches packaging or privileged operations, a real install on Debian and Ubuntu virtual machines (Fedora and Rocky Linux packaging is verified with container installs; see the status notes below).
 
 This is stated plainly because it matters to anyone evaluating or extending the project:
 
@@ -72,7 +72,7 @@ Makefile          developer commands
 - Python 3.11+ (3.11 / 3.13 are the supported Debian and Ubuntu targets; Rocky Linux 9 ships 3.9 as `python3`, so install `python3.11` there)
 - Node.js 20+, npm 10+
 - Optional: `kea-dhcp4`/`kea-dhcp6`, `dhcpd`, `named` + `named-checkzone` when testing against real services (tests use temp files and don't need them installed)
-- For multi-server management: `openssh-client` on the console and `socat` on each managed server (both are documented in the run guide)
+- For multi-server management: `openssh-client` (RHEL family: `openssh-clients`) on the console and `socat` on each managed server (both are documented in the run guides)
 
 ### Install and run
 
@@ -110,7 +110,7 @@ A typical safe change flow is: `POST /api/v1/dhcp/preview` → review the diff/c
 ## Quality checks
 
 ```bash
-make test              # all 375 tests (unit + integration + security + packaging)
+make test              # all 481 tests (unit + integration + security + packaging)
 make test-unit
 make test-integration
 make test-security
@@ -122,10 +122,10 @@ make build             # frontend type-check + production build
 make deb               # build the Debian package (dist-deb/)
 make deb-verify        # packaging tests (17)
 make rpm               # build the Fedora/Rocky RPM (dist-rpm/)
-make rpm-verify        # distro + RPM packaging tests
+make rpm-verify        # distro + RPM packaging tests (36)
 ```
 
-Tests run in temporary directories with an isolated agent; they never modify host DHCP/DNS configuration. CI runs the Python suites under coverage, a bandit security gate (with a triaged baseline, see [SECURITY_SCAN.md](docs/SECURITY_SCAN.md)), the frontend build and Vitest, and the Playwright e2e job on Python 3.13 and Node 20.
+Tests run in temporary directories with an isolated agent; they never modify host DHCP/DNS configuration. CI runs the Python suites under coverage, a bandit security gate (with a triaged baseline, see [SECURITY_SCAN.md](docs/SECURITY_SCAN.md)), the frontend build and Vitest, the Playwright e2e job on Python 3.13 and Node 20, and a distro job that runs the distro/packaging tests inside Fedora 42 and Rocky 9 containers.
 
 ## Documentation & status
 
@@ -145,7 +145,8 @@ Tests run in temporary directories with an isolated agent; they never modify hos
 Milestones M1–M12 are implemented and verified. Current state:
 
 - **Verified on real VMs:** Debian 12 and 13, and Ubuntu 26.04 LTS (install, upgrade, services, HTTP, `dasher-admin tls`); the WireRouter single-VPS routing profile (forwarding/NAT, boot persistence, managed routes, full/split client profiles, Private DNS forwarders); and one server registered in another console over SSH, with a real `system.ping` answered by the remote agent. Multi-server details in [RUNNING_ON_DEBIAN.md](docs/RUNNING_ON_DEBIAN.md#managing-multiple-servers).
-- **Automated:** 375 backend tests, 49 frontend tests, 17 packaging tests, a Playwright e2e smoke suite, a coverage gate, and a bandit security gate, all in CI.
+- **Fedora/Rocky Linux:** the RPM builds and installs with `dnf` in Fedora 42 and Rocky 9 containers (service account, venv, database migrations and `dasher-admin` verified there). Boot plus live DHCP/DNS applies on real Fedora/Rocky VMs are still pending; see [RUNNING_ON_FEDORA_ROCKY.md](docs/RUNNING_ON_FEDORA_ROCKY.md) and [next-work.md](docs/next-work.md).
+- **Automated:** 481 backend tests (444 unit including 17 packaging tests and 19 distro/RPM tests, 12 integration, 25 security), 49 frontend tests, a Playwright e2e smoke suite, a coverage gate, and a bandit security gate, all in CI.
 - **Known limits:** multi-core failover is status-only; arm64 is not built or verified yet; OIDC/LDAP and 2FA are not implemented. See [docs/next-work.md](docs/next-work.md).
 
 Build the package with `make deb` on Debian, or install with `apt install ./dasher-manager_0.2.0_amd64.deb` so dependencies resolve (see [packaging/README.md](packaging/README.md)). On Fedora or Rocky Linux, build with `make rpm` and install with `dnf install ./dist-rpm/rpmbuild/RPMS/x86_64/dasher-manager-0.2.0-1.*.x86_64.rpm`.

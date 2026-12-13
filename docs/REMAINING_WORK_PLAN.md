@@ -109,7 +109,7 @@ Rationale: ship a distributable package first, then close the gap between the ma
 - No unmanaged service configuration overwritten.
 
 
-## Current hardening status (post-MVP; `make test` 375, `ruff`, `make test-frontend` 49, `make test-e2e`, `make build`, `make deb-verify` 17, real Debian 12/13 and Ubuntu 26.04 LTS VM e2e including reboot persistence and browser click-through; see `docs/next-work.md` for the current backlog)
+## Current hardening status (post-MVP; `make test` 481, `ruff`, `make test-frontend` 49, `make test-e2e`, `make build`, `make deb-verify` 17, `make rpm-verify` 36, real Debian 12/13 and Ubuntu 26.04 LTS VM e2e including reboot persistence and browser click-through; Fedora 42 / Rocky 9 RPM build and container installs verified, VM boot/live applies pending; see `docs/next-work.md` for the current backlog)
 
 ### Implemented since last update
 - `services/main.py` `bearer`. `monitoring.is_default`. `token_type=cookie`. `utcnow`. `ResourceWarning`. 
@@ -126,6 +126,7 @@ Rationale: ship a distributable package first, then close the gap between the ma
 - **Trusted-proxy handling**: forwarded headers honored only from `DASHER_TRUSTED_PROXY` networks (HTTPS middleware, audit IPs, login rate limiting), packaged nginx/Caddy examples, watchdog timer alerting with optional webhook.
 - **Browser/QR/live proofs**: Playwright click-through, QR client onboarding, durable WireGuard rollback from retained backups, minimal host-firewall management, sync-agent remainder converted to `asyncio.to_thread`, and BIND9 initial-zone glue validation fix, all VM-verified in both directions.
 - `docs/progress.md`. 
+- **Fedora/Rocky Linux support**: native RPM packaging (same payload and systemd units as the `.deb`), agent distro detection from `/etc/os-release` (RHEL defaults: `/etc/named.conf`, `/var/named` zones, `dhcpd` ISC units), SELinux `restorecon` handling, conditional `python3.11` on Rocky/RHEL 9, distro container CI job (Fedora 42, Rocky 9). Container install-verified; real-VM boot/live-apply verification remains open in `docs/next-work.md`.
 
 ### Remaining
 1. **Done** Off-host backup destination and scheduled backup rehearsal (backup/restore and purge -> reinstall -> restore proven on the Debian 12 VM; `dasher-admin backup --copy-to`/`--keep`/`backup-verify` plus the packaged `dasher-backup.timer`).

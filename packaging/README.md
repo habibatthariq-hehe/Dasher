@@ -18,6 +18,7 @@ debian/conffiles                   /etc/dasher-manager/config.yaml preserved on 
 debian/dasher-manager.postinst     service accounts, dirs, DB migrations, enable services
 debian/dasher-manager.prerm        stop services before remove/upgrade
 debian/dasher-manager.postrm       purge (preserves DB/backups by default)
+rpm/dasher-manager.spec            Fedora/Rocky RPM (same payload, see RPM section below)
 systemd/dasher-backend.service     unprivileged backend, `0.0.0.0` (`DASHER_BIND_HOST`/`DASHER_BIND_PORT`, LAN/VPN; not only localhost)
 systemd/dasher-agent.service       hardened root agent, restricted paths
 config/config.yaml                 default configuration (conffile)
@@ -95,10 +96,13 @@ names for ISC DHCP.
 
 Dependency names differ from Debian: `iproute` (not `iproute2`),
 `procps-ng` (not `procps`), `shadow-utils` (provides `useradd`, not
-`adduser`), `bind` and `kea-dhcp4` replace `bind9` abstracts, and
-`dhcp-server` replaces `isc-dhcp-server`. Rocky/RHEL 9 needs
-`python3.11` (system `python3` is 3.9); the spec declares it
-conditionally and `%post` selects it when `python3` is too old.
+`adduser`), `bind` (not `bind9`), `kea-dhcp4` (not `kea-dhcp4-server`),
+and `dhcp-server` (not `isc-dhcp-server`). Rocky/RHEL 9 needs
+`python3.11` and `python3.11-pip` (system `python3` is 3.9); the spec
+declares them conditionally and `%post` selects `python3.11` when
+`python3` is too old. The RPM build and `dnf` install are verified in
+Fedora 42 and Rocky 9 containers; real-VM boot/live-apply verification is
+still pending (see `docs/next-work.md`).
 
 Build on Fedora/Rocky (with `rpm-build`, Node/npm):
 

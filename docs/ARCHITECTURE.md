@@ -165,6 +165,7 @@ Dasher-manager/
 │   └── fixtures/
 ├── packaging/
 │   ├── debian/
+│   ├── rpm/
 │   ├── systemd/
 │   └── config/
 ├── docs/

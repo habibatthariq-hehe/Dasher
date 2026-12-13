@@ -37,4 +37,4 @@ The response is a single JSON object with `request_id`, `status`, `result`, and 
 `config.rollback`, `dhcp.kea.detect`, `dhcp.kea.status`, `dhcp.isc.detect`, `dhcp.isc.status`,
 `dns.bind9.detect`, `dns.bind9.status`, `systemd.status`, `systemd.restart`.
 
-Configuration paths and allowed systemd units come from `DASHER_AGENT_CONFIGS` and `DASHER_AGENT_UNITS`.
+Configuration paths and allowed systemd units come from `DASHER_AGENT_CONFIGS` and `DASHER_AGENT_UNITS`. Without overrides they default per distribution family detected from `/etc/os-release` (Debian: `/etc/bind/named.conf`, zones in `/etc/bind/zones`, `isc-dhcp-server*` units; RHEL family such as Fedora/Rocky: `/etc/named.conf`, zones in `/var/named`, `dhcpd*` units), forceable with `DASHER_DISTRO_FAMILY=debian|rhel`. On SELinux hosts (Fedora/Rocky) BIND writes are relabeled with `restorecon` so `named.service` can read them.

@@ -10,4 +10,4 @@ Commands: `npm run dev` (dev server, proxies `/api` to the backend), `npm run bu
 
 Preview endpoints return a structured unified diff (`diff`) alongside the full candidate (`preview`); `DiffBlock` renders added/removed lines, with a toggle to view the full candidate.
 
-See [docs/RUNNING_ON_DEBIAN.md](../docs/RUNNING_ON_DEBIAN.md) for the full walkthrough.
+See [docs/RUNNING_ON_DEBIAN.md](../docs/RUNNING_ON_DEBIAN.md) for the full walkthrough on Debian/Ubuntu, and [docs/RUNNING_ON_FEDORA_ROCKY.md](../docs/RUNNING_ON_FEDORA_ROCKY.md) for Fedora/Rocky Linux.

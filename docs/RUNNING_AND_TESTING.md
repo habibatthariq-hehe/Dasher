@@ -147,4 +147,6 @@ cd frontend && npm run test:watch # Run Vitest in watch mode
 make lint   # Run ruff check on backend/ and tests/
 make build  # Type-check and build frontend production bundle (frontend/dist/)
 make deb    # Build frontend and create .deb package in dist-deb/
+make rpm    # Build frontend and create the Fedora/Rocky .rpm in dist-rpm/
+make rpm-verify  # Distro detection + RPM packaging tests (36)
 ```
