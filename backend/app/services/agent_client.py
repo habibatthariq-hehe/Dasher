@@ -14,10 +14,9 @@ class AgentError(Exception):
 
 
 def _is_remote(target) -> bool:
-    if target is None:
-        return False
-    host = getattr(target, "host", "localhost")
-    return host not in ("localhost", "127.0.0.1", "::1")
+    # An explicit target means the caller resolved a remote server; never infer
+    # it from the host string (a remote server may legitimately be "localhost").
+    return target is not None
 
 
 def call_agent(

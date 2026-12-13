@@ -103,9 +103,54 @@ class ServersApiTest(unittest.TestCase):
             {"name": "ok-name", "host": "10.0.0.1", "ssh_port": 0},
             {"name": "ok-name", "host": "10.0.0.1", "ssh_user": "Bad User"},
             {"name": "ok-name", "host": "10.0.0.1", "agent_socket": "relative/sock"},
+            {"name": "ok-name", "host": "10.0.0.1", "agent_socket": "/run/x\nsocat"},
+            {"name": "ok-name", "host": "10.0.0.1", "agent_socket": "/run/my socket"},
         ):
             response = self.client.post("/api/v1/servers", json=payload, headers=self.csrf())
             self.assertEqual(response.status_code, 422, payload)
+
+    def test_update_cannot_bypass_validation(self):
+        self.login("server-admin")
+        created = self.client.post(
+            "/api/v1/servers", json={"name": "validate-me", "host": "10.0.0.5"}, headers=self.csrf()
+        )
+        server_id = created.json()["id"]
+        for payload in (
+            {"host": "bad host!"},
+            {"ssh_user": "-oProxyCommand=id"},
+            {"ssh_port": 70000},
+            {"agent_socket": "/run/x\nsocat"},
+            {"name": "bad name!"},
+        ):
+            response = self.client.put(f"/api/v1/servers/{server_id}", json=payload, headers=self.csrf())
+            self.assertEqual(response.status_code, 422, payload)
+
+    def test_remote_named_localhost_still_routes_remotely(self):
+        from unittest.mock import patch
+
+        import backend.app.api.v1.router as router_module
+        from backend.app.services.remote_agent import RemoteTarget
+
+        self.login("server-admin")
+        created = self.client.post(
+            "/api/v1/servers", json={"name": "tunnel-host", "host": "localhost"}, headers=self.csrf()
+        )
+        server_id = created.json()["id"]
+        seen = {}
+
+        def fake_call_agent(operation, parameters=None, timeout=5.0, target=None):
+            seen["target"] = target
+            return {"suggested_pool": "10.60.0.10-10.60.0.50"}
+
+        with patch.object(router_module, "call_agent", side_effect=fake_call_agent):
+            response = self.client.post(
+                "/api/v1/dhcp/subnets",
+                json={"subnet": "10.60.0.0/24", "family": 4},
+                headers={**self.csrf(), "X-Dasher-Server": server_id},
+            )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIsInstance(seen["target"], RemoteTarget)
+        self.assertEqual(seen["target"].host, "localhost")
 
     def test_viewer_cannot_manage_servers(self):
         self.login("server-viewer")

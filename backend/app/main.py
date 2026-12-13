@@ -51,7 +51,13 @@ async def security_middleware(request, call_next):
     if request.method in MUTATING_METHODS and uses_cookie and not has_bearer:
         csrf_cookie = request.cookies.get(settings.csrf_cookie)
         csrf_header = request.headers.get(settings.csrf_header)
-        if not csrf_cookie or not csrf_header or not secrets.compare_digest(csrf_cookie, csrf_header):
+        # Compare bytes: compare_digest raises TypeError on non-ASCII str,
+        # and both values are attacker-controlled.
+        if (
+            not csrf_cookie
+            or not csrf_header
+            or not secrets.compare_digest(csrf_cookie.encode(), csrf_header.encode())
+        ):
             return JSONResponse(status_code=403, content={"detail": "CSRF token missing or invalid"})
 
     return await call_next(request)
@@ -69,7 +75,7 @@ async def metrics(request: Request):
     # optional token gate for LAN/VPN; no fabricated auth
     expected = os.getenv("DASHER_METRICS_TOKEN")
     supplied = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
-    if expected and not secrets.compare_digest(supplied, expected):
+    if expected and not secrets.compare_digest(supplied.encode(), expected.encode()):
         return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
     cpu = await monitoring.get_cpu()
     memory = monitoring.get_memory()

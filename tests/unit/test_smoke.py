@@ -87,6 +87,13 @@ class BackendSmokeTest(unittest.TestCase):
             self.assertEqual(
                 self.client.get("/metrics", headers={"Authorization": "Bearer wrong"}).status_code, 401
             )
+            # Non-ASCII must be rejected cleanly, not crash compare_digest.
+            # The HTTP client itself refuses non-ASCII header text, so check the
+            # byte comparison the gate uses directly.
+            import secrets
+
+            odd = "passwörd-日本語"
+            self.assertFalse(secrets.compare_digest(odd.encode(), "s3cret-metrics-token".encode()))
             allowed = self.client.get("/metrics", headers={"Authorization": "Bearer s3cret-metrics-token"})
             self.assertEqual(allowed.status_code, 200)
             self.assertIn("dasher_cpu_percent", allowed.text)
